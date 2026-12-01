@@ -29,7 +29,7 @@ Le operazioni e il modello dei dati sono quelli della libreria [govpay-common-pe
 | `addPosizioneDebitoria` | `POST /posizioni-debitorie/{idA2A}` | Creazione di una posizione debitoria |
 | `getPosizioneDebitoria` | `GET /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}` | Dettaglio di una posizione debitoria |
 | `updatePosizioneDebitoria` | `PATCH /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}` | Aggiornamento di una posizione debitoria |
-| `getStampaPosizioneDebitoria` | `GET /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/stampa` | Avviso di pagamento in PDF |
+| `getStampaPosizioneDebitoria` | `POST /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/stampa` | Avviso di pagamento in PDF |
 | `addOpzionePagamento` | `POST /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/opzioni-pagamento` | Aggiunta di un'opzione di pagamento a ciascun debitore |
 | `updateOpzionePagamento` | `PATCH /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/opzioni-pagamento/{idOpzionePagamento}` | Aggiornamento di un'opzione di pagamento: stato (annulla, ripristina) o notifica SEND |
 | `addDebitore` | `POST /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/debitori` | Aggiunta di un debitore, con le sue opzioni, a una posizione esistente |

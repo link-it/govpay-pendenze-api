@@ -15,9 +15,11 @@ import it.govpay.common.repository.DominioRepository;
 import it.govpay.common.repository.IbanAccreditoRepository;
 import it.govpay.common.repository.TributoRepository;
 import it.govpay.pendenze.api.model.LinguaSecondaria;
+import it.govpay.pendenze.api.model.PersonalizzazioneAvviso;
 import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.pendenze.entity.Debitore;
 import it.govpay.pendenze.entity.VocePendenza;
+import it.govpay.pendenze.exception.ValidazioneNonSuperataException;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
 import it.govpay.pendenze.service.CausaleVersamentoCodec;
 import it.govpay.stampe.client.model.Amount;
@@ -35,8 +37,10 @@ import it.govpay.stampe.client.model.ThresholdType;
 
 /**
  * Mapping {@code Pendenza} → {@link PaymentNotice} per la generazione PDF via microservizio
- * {@code govpay-stampe}, per la variante {@code application/pdf} di
- * {@code GET /pendenze/{idA2A}/{idPendenza}/stampa}.
+ * {@code govpay-stampe}, per le stampe degli avvisi di pendenze e posizioni debitorie.
+ *
+ * <p>Ogni metodo di costruzione riceve la {@link PersonalizzazioneAvviso} richiesta,
+ * {@code null} se assente.</p>
  */
 @Component
 public class AvvisoPdfPayloadMapper {
@@ -73,30 +77,26 @@ public class AvvisoPdfPayloadMapper {
         this.dominioLogoRepository = dominioLogoRepository;
     }
 
-    public PaymentNotice toPaymentNotice(Pendenza pendenza, LinguaSecondaria linguaSecondaria,
-            String causaleTradotta, String informativaImporto, String informativaImportoTradotta) {
-        return toPaymentNotice(pendenza, oggettoPagamentoRataUnica(pendenza), linguaSecondaria, causaleTradotta,
-                informativaImporto, informativaImportoTradotta);
+    public PaymentNotice toPaymentNotice(Pendenza pendenza, PersonalizzazioneAvviso personalizzazione) {
+        return toPaymentNotice(pendenza, oggettoPagamentoRataUnica(pendenza), personalizzazione);
     }
 
     /**
-     * Come {@link #toPaymentNotice(Pendenza, LinguaSecondaria, String, String, String)}, ma per
-     * la stampa cumulativa del documento/posizione debitoria quando resta esattamente una rata
+     * Come {@link #toPaymentNotice(Pendenza, PersonalizzazioneAvviso)}, ma per la stampa
+     * cumulativa del documento/posizione debitoria quando resta esattamente una rata
      * pagabile — equivalente di {@code GET /documenti/.../avvisi} ({@code fromDocumento()}),
      * anche con una sola riga: titolo sempre la descrizione della posizione, mai la causale
-     * della singola pendenza. A differenza di {@link #toPaymentNotice(Pendenza, LinguaSecondaria,
-     * String, String, String)} (identita' stampata: la pendenza, per NAV), qui l'identita'
-     * stampata resta il documento/la posizione — la scelta del titolo non si deduce dal numero
-     * di pendenze rimaste, la decide il chiamante.
+     * della singola pendenza. A differenza di
+     * {@link #toPaymentNotice(Pendenza, PersonalizzazioneAvviso)} (identita' stampata: la
+     * pendenza, per NAV), qui l'identita' stampata resta il documento/la posizione — la scelta
+     * del titolo non si deduce dal numero di pendenze rimaste, la decide il chiamante.
      */
-    public PaymentNotice toPaymentNoticeDocumento(Pendenza pendenza, LinguaSecondaria linguaSecondaria,
-            String causaleTradotta, String informativaImporto, String informativaImportoTradotta) {
-        return toPaymentNotice(pendenza, descrizioneDi(pendenza), linguaSecondaria, causaleTradotta,
-                informativaImporto, informativaImportoTradotta);
+    public PaymentNotice toPaymentNoticeDocumento(Pendenza pendenza, PersonalizzazioneAvviso personalizzazione) {
+        return toPaymentNotice(pendenza, descrizioneDi(pendenza), personalizzazione);
     }
 
-    private PaymentNotice toPaymentNotice(Pendenza pendenza, String titolo, LinguaSecondaria linguaSecondaria,
-            String causaleTradotta, String informativaImporto, String informativaImportoTradotta) {
+    private PaymentNotice toPaymentNotice(Pendenza pendenza, String titolo,
+            PersonalizzazioneAvviso personalizzazione) {
         DominioEntity dominio = dominioDi(pendenza);
         PaymentNotice notice = intestazione(pendenza, dominio, titolo);
         IbanAccreditoEntity postale = ibanPostale(pendenza);
@@ -106,11 +106,7 @@ public class AvvisoPdfPayloadMapper {
         } else {
             notice.setFull(mapFullAmount(pendenza, dominio, postale));
         }
-        notice.setInformativaImporto(informativaImporto);
-        Languages secondaria = toClientLanguage(linguaSecondaria);
-        if (secondaria != null) {
-            notice.setSecondLanguage(buildSecondLanguage(secondaria, causaleTradotta, informativaImportoTradotta));
-        }
+        personalizza(notice, personalizzazione);
         return notice;
     }
 
@@ -122,12 +118,11 @@ public class AvvisoPdfPayloadMapper {
      *
      * <p>Creditore, debitore, oggetto del pagamento e logo vengono dalla prima rata.
      * {@code postal} e' {@code true} solo se TUTTE le rate hanno un IBAN postale, altrimenti
-     * l'intero avviso e' non postale. Solo italiano: nessuna lingua secondaria ne'
-     * informativa importo personalizzata.</p>
+     * l'intero avviso e' non postale.</p>
      *
      * @param rate pendenze da includere, non vuota
      */
-    public PaymentNotice toPaymentNoticeRate(List<Pendenza> rate) {
+    public PaymentNotice toPaymentNoticeRate(List<Pendenza> rate, PersonalizzazioneAvviso personalizzazione) {
         if (rate == null || rate.isEmpty()) {
             throw new IllegalArgumentException("almeno una rata richiesta per l'avviso cumulativo");
         }
@@ -141,6 +136,7 @@ public class AvvisoPdfPayloadMapper {
             instalments.add(mapInstalment(rata, dominio, ibanPostale(rata)));
         }
         notice.setInstalments(instalments);
+        personalizza(notice, personalizzazione);
         return notice;
     }
 
@@ -157,7 +153,8 @@ public class AvvisoPdfPayloadMapper {
      * @param opzioni le pendenze pagabili di ciascuna opzione (una lista non vuota per
      *     opzione, già filtrata e ordinata dal chiamante), almeno due opzioni
      */
-    public PaymentNotice toPaymentNoticeOpzioni(List<List<Pendenza>> opzioni) {
+    public PaymentNotice toPaymentNoticeOpzioni(List<List<Pendenza>> opzioni,
+            PersonalizzazioneAvviso personalizzazione) {
         if (opzioni == null || opzioni.size() < 2) {
             throw new IllegalArgumentException("almeno due opzioni richieste per l'avviso con opzioni alternative");
         }
@@ -170,6 +167,7 @@ public class AvvisoPdfPayloadMapper {
             options.add(toOption(pendenzeOpzione));
         }
         notice.setOptions(options);
+        personalizza(notice, personalizzazione);
         return notice;
     }
 
@@ -181,7 +179,7 @@ public class AvvisoPdfPayloadMapper {
      * @param soglie le pendenze pagabili delle opzioni soglia, non vuota — ciascuna deve
      *     soddisfare {@link #isSogliaTemporale}
      */
-    public PaymentNotice toPaymentNoticeSoglie(List<Pendenza> soglie) {
+    public PaymentNotice toPaymentNoticeSoglie(List<Pendenza> soglie, PersonalizzazioneAvviso personalizzazione) {
         if (soglie == null || soglie.isEmpty()) {
             throw new IllegalArgumentException("almeno una pendenza soglia richiesta");
         }
@@ -199,6 +197,7 @@ public class AvvisoPdfPayloadMapper {
             reducedPayments.add(mapReducedPayment(p, dominioDi(p), ibanPostale(p)));
         }
         notice.setReducedPayments(reducedPayments);
+        personalizza(notice, personalizzazione);
         return notice;
     }
 
@@ -237,8 +236,10 @@ public class AvvisoPdfPayloadMapper {
      *
      * @param opzioni le due opzioni (una pendenza ciascuna, RIDOTTO e SCONTATO in qualunque
      *     ordine), come verificato da {@link #sonoRidottoEScontato}
+     * @param personalizzazione si applicano lingua secondaria e causale tradotta: la nota
+     *     sull'importo di questo avviso non e' personalizzabile
      */
-    public CdsViolation toCdsViolation(List<List<Pendenza>> opzioni) {
+    public CdsViolation toCdsViolation(List<List<Pendenza>> opzioni, PersonalizzazioneAvviso personalizzazione) {
         Pendenza ridotto = null;
         Pendenza scontato = null;
         for (List<Pendenza> o : opzioni) {
@@ -261,6 +262,7 @@ public class AvvisoPdfPayloadMapper {
         violazione.setReducedAmount(mapFullAmount(ridotto, dominio, postal ? ibanPostale(ridotto) : null));
         violazione.setDiscountedAmount(
                 mapFullAmount(scontato, dominioDi(scontato), postal ? ibanPostale(scontato) : null));
+        violazione.setSecondLanguage(secondaLingua(personalizzazione, null));
         return violazione;
     }
 
@@ -555,6 +557,41 @@ public class AvvisoPdfPayloadMapper {
             case FR -> Languages.FR;
             case SL -> Languages.SL;
         };
+    }
+
+    /**
+     * Un avviso bilingue richiede la causale tradotta, non vuota.
+     *
+     * @throws ValidazioneNonSuperataException se e' indicata la lingua secondaria con la
+     *     causale tradotta assente, vuota o di soli spazi
+     */
+    public static void verificaCausaleTradotta(PersonalizzazioneAvviso personalizzazione) {
+        if (personalizzazione != null && personalizzazione.getLinguaSecondaria() != null
+                && !StringUtils.hasText(personalizzazione.getCausaleTradotta())) {
+            throw new ValidazioneNonSuperataException(
+                    "il parametro 'causaleTradotta' e' obbligatorio quando 'linguaSecondaria' e' specificato: "
+                            + "un avviso bilingue senza causale tradotta non e' un documento valido.");
+        }
+    }
+
+    /** Nota sull'importo e lingua secondaria dell'avviso. */
+    private static void personalizza(PaymentNotice notice, PersonalizzazioneAvviso personalizzazione) {
+        if (personalizzazione == null) {
+            return;
+        }
+        notice.setInformativaImporto(personalizzazione.getInformativaImporto());
+        notice.setSecondLanguage(secondaLingua(personalizzazione, personalizzazione.getInformativaImportoTradotta()));
+    }
+
+    /** {@code null} se non e' richiesta una lingua secondaria. */
+    private static NoticeMetadataSecondLanguage secondaLingua(PersonalizzazioneAvviso personalizzazione,
+            String informativaImportoTradotta) {
+        if (personalizzazione == null) {
+            return null;
+        }
+        Languages lingua = toClientLanguage(personalizzazione.getLinguaSecondaria());
+        return lingua == null ? null
+                : buildSecondLanguage(lingua, personalizzazione.getCausaleTradotta(), informativaImportoTradotta);
     }
 
     /**
