@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
-import it.govpay.pendenze.api.model.LinguaSecondaria;
 import it.govpay.pendenze.api.model.NuovaPendenza;
 import it.govpay.pendenze.api.model.Pagination;
 import it.govpay.pendenze.api.model.PendenzaIndex;
@@ -198,17 +197,8 @@ public class PendenzaController implements PendenzeApi {
         currentApplicazioneService.verificaIdA2A(idA2A);
         verificaAcceptCompatibileConPdf();
 
-        LinguaSecondaria linguaSecondaria = personalizzazioneAvviso == null ? null
-                : personalizzazioneAvviso.getLinguaSecondaria();
-        String causaleTradotta = personalizzazioneAvviso == null ? null
-                : personalizzazioneAvviso.getCausaleTradotta();
-        String informativaImporto = personalizzazioneAvviso == null ? null
-                : personalizzazioneAvviso.getInformativaImporto();
-        String informativaImportoTradotta = personalizzazioneAvviso == null ? null
-                : personalizzazioneAvviso.getInformativaImportoTradotta();
-
         Pendenza pendenza = trovaPendenza(idA2A, idPendenza);
-        streamAvvisoPdf(pendenza, linguaSecondaria, causaleTradotta, informativaImporto, informativaImportoTradotta);
+        streamAvvisoPdf(pendenza, personalizzazioneAvviso);
         return ResponseEntity.ok().build();
     }
 
@@ -218,9 +208,8 @@ public class PendenzaController implements PendenzeApi {
                         + "] per idA2A [" + idA2A + "]"));
     }
 
-    private void streamAvvisoPdf(Pendenza pendenza, LinguaSecondaria linguaSecondaria, String causaleTradotta,
-            String informativaImporto, String informativaImportoTradotta) {
-        rifiutaBilingueSenzaCausaleTradotta(linguaSecondaria, causaleTradotta);
+    private void streamAvvisoPdf(Pendenza pendenza, PersonalizzazioneAvviso personalizzazione) {
+        AvvisoPdfPayloadMapper.verificaCausaleTradotta(personalizzazione);
         if (AvvisoPdfPayloadMapper.isPendenzaMbt(pendenza)) {
             throw new AvvisoMbtException(
                     "Avviso PDF non disponibile per pendenze con Marca da Bollo Telematica.");
@@ -229,8 +218,7 @@ public class PendenzaController implements PendenzeApi {
             throw new AvvisoAnagraficaAssenteException(
                     "Avviso PDF non disponibile: anagrafica del debitore assente.");
         }
-        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, linguaSecondaria, causaleTradotta,
-                informativaImporto, informativaImportoTradotta);
+        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, personalizzazione);
         currentResponse.setContentType(MediaType.APPLICATION_PDF_VALUE);
         currentResponse.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                 "attachment; filename=\"" + pendenza.getNumeroAvviso() + ".pdf\"");
@@ -286,22 +274,6 @@ public class PendenzaController implements PendenzeApi {
             return 2;
         }
         return mt.isWildcardType() ? 0 : 1;
-    }
-
-    /**
-     * {@code causaleTradotta} e' obbligatorio quando si richiede l'avviso bilingue: senza, il
-     * {@code second_language.title} inviato a govpay-stampe risulterebbe {@code null}, campo
-     * richiesto dal suo schema ({@code bilinguism}/{@code language}/{@code title}) — senza
-     * questo controllo a monte, il 400 di govpay-stampe arriverebbe al chiamante come 502
-     * generico invece di un 400 chiaro e azionabile.
-     */
-    private void rifiutaBilingueSenzaCausaleTradotta(LinguaSecondaria linguaSecondaria, String causaleTradotta) {
-        boolean bilingue = linguaSecondaria != null;
-        if (bilingue && causaleTradotta == null) {
-            throw new ValidazioneNonSuperataException(
-                    "il parametro 'causaleTradotta' e' obbligatorio quando 'linguaSecondaria' e' specificato: "
-                            + "un avviso bilingue senza causale tradotta non e' un documento valido.");
-        }
     }
 
     /**

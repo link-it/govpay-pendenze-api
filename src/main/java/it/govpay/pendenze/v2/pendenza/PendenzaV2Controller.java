@@ -34,6 +34,7 @@ import it.govpay.common.entity.DominioEntity;
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
 import it.govpay.common.repository.ApplicazioneRepository;
 import it.govpay.common.repository.DominioRepository;
+import it.govpay.pendenze.api.model.PersonalizzazioneAvviso;
 import it.govpay.pendenze.avviso.AvvisoAnagraficaAssenteException;
 import it.govpay.pendenze.avviso.AvvisoDocumentoNonDisponibileException;
 import it.govpay.pendenze.avviso.AvvisoMbtException;
@@ -562,9 +563,8 @@ public class PendenzaV2Controller implements PendenzeApi {
         if (AvvisoPdfPayloadMapper.isAnagraficaDebitoreAssente(pendenza)) {
             throw new AvvisoAnagraficaAssenteException("Avviso PDF non disponibile: anagrafica del debitore assente.");
         }
-        ParametriBilingue bilingue = risolviParametriBilingue(linguaSecondaria, pendenza);
-        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, bilingue.linguaSecondaria(),
-                bilingue.causaleTradotta(), bilingue.informativaImporto(), bilingue.informativaImportoTradotta());
+        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza,
+                risolviPersonalizzazione(linguaSecondaria, pendenza));
         currentResponse.setContentType(MediaType.APPLICATION_PDF_VALUE);
         currentResponse.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                 "attachment; filename=\"" + idDominio + "_" + numeroAvviso + ".pdf\"");
@@ -673,12 +673,12 @@ public class PendenzaV2Controller implements PendenzeApi {
             }
             if (AvvisoPdfPayloadMapper.sonoRidottoEScontato(opzioniPagabili)) {
                 verificaMbtEAnagrafica(opzioniPagabili.stream().map(o -> o.get(0)).toList());
-                var payload = avvisoPdfPayloadMapper.toCdsViolation(opzioniPagabili);
+                var payload = avvisoPdfPayloadMapper.toCdsViolation(opzioniPagabili, null);
                 chiamataStampe = output -> stampeClient.streamCdsViolation(payload, output);
             } else if (AvvisoPdfPayloadMapper.sonoTutteSoglie(opzioniPagabili)) {
                 List<Pendenza> soglie = opzioniPagabili.stream().map(o -> o.get(0)).toList();
                 verificaMbtEAnagrafica(soglie);
-                PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeSoglie(soglie);
+                PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeSoglie(soglie, null);
                 chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
             } else {
                 throw new ValidazioneNonSuperataException("il documento [" + numeroDocumento + "] ha "
@@ -697,17 +697,15 @@ public class PendenzaV2Controller implements PendenzeApi {
             PaymentNotice payload;
             if (ratePagabili.size() == 1) {
                 Pendenza pendenza = ratePagabili.get(0);
-                ParametriBilingue bilingue = risolviParametriBilingue(linguaSecondaria, pendenza);
-                payload = avvisoPdfPayloadMapper.toPaymentNoticeDocumento(pendenza, bilingue.linguaSecondaria(),
-                        bilingue.causaleTradotta(), bilingue.informativaImporto(),
-                        bilingue.informativaImportoTradotta());
+                payload = avvisoPdfPayloadMapper.toPaymentNoticeDocumento(pendenza,
+                        risolviPersonalizzazione(linguaSecondaria, pendenza));
             } else {
                 if (richiedeBilingue(linguaSecondaria)) {
                     throw new AvvisoDocumentoNonDisponibileException("Avviso bilingue non disponibile per il "
                             + "documento [" + numeroDocumento + "]: con piu' di una rata pagabile nessuna causale "
                             + "tradotta e' associabile a una singola rata rappresentativa.");
                 }
-                payload = avvisoPdfPayloadMapper.toPaymentNoticeRate(ratePagabili);
+                payload = avvisoPdfPayloadMapper.toPaymentNoticeRate(ratePagabili, null);
             }
             chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
         }
@@ -730,11 +728,11 @@ public class PendenzaV2Controller implements PendenzeApi {
      * 422 se {@code linguaSecondaria} e' richiesta ma {@code linguaSecondariaCausale} non e'
      * presente. {@code informativaImporto} (italiano) e' risolto anche senza bilingue.
      */
-    private ParametriBilingue risolviParametriBilingue(LinguaSecondaria linguaSecondaria, Pendenza pendenza) {
+    private PersonalizzazioneAvviso risolviPersonalizzazione(LinguaSecondaria linguaSecondaria, Pendenza pendenza) {
         ProprietaPendenza proprieta = pendenzaV2Mapper.toProprietaPendenzaDto(pendenza.getProprieta());
         String informativaImporto = proprieta == null ? null : proprieta.getInformativaImportoAvviso();
         if (!richiedeBilingue(linguaSecondaria)) {
-            return new ParametriBilingue(null, null, informativaImporto, null);
+            return new PersonalizzazioneAvviso().informativaImporto(informativaImporto);
         }
         String causaleTradotta = proprieta == null ? null : proprieta.getLinguaSecondariaCausale();
         if (causaleTradotta == null || causaleTradotta.isBlank()) {
@@ -743,12 +741,11 @@ public class PendenzaV2Controller implements PendenzeApi {
                     + "('proprieta.linguaSecondariaCausale') persistita.");
         }
         String informativaImportoTradotta = proprieta.getLinguaSecondariaInformativaImportoAvviso();
-        return new ParametriBilingue(it.govpay.pendenze.api.model.LinguaSecondaria.valueOf(linguaSecondaria.name()),
-                causaleTradotta, informativaImporto, informativaImportoTradotta);
-    }
-
-    private record ParametriBilingue(it.govpay.pendenze.api.model.LinguaSecondaria linguaSecondaria,
-            String causaleTradotta, String informativaImporto, String informativaImportoTradotta) {
+        return new PersonalizzazioneAvviso()
+                .linguaSecondaria(it.govpay.pendenze.api.model.LinguaSecondaria.valueOf(linguaSecondaria.name()))
+                .causaleTradotta(causaleTradotta)
+                .informativaImporto(informativaImporto)
+                .informativaImportoTradotta(informativaImportoTradotta);
     }
 
     private static void verificaMbtEAnagrafica(List<Pendenza> pendenze) {
@@ -1013,7 +1010,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         if (AvvisoPdfPayloadMapper.isAnagraficaDebitoreAssente(pendenza)) {
             throw new AvvisoAnagraficaAssenteException("Avviso PDF non disponibile: anagrafica del debitore assente.");
         }
-        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, null);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         externalCallMetricsRecorder.record("stampe", "payment_notice",
                 () -> stampeClient.streamPaymentNotice(payload, output));

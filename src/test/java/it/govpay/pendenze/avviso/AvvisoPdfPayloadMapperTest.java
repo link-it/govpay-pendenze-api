@@ -22,6 +22,7 @@ import it.govpay.common.repository.DominioRepository;
 import it.govpay.common.repository.IbanAccreditoRepository;
 import it.govpay.common.repository.TributoRepository;
 import it.govpay.pendenze.api.model.LinguaSecondaria;
+import it.govpay.pendenze.api.model.PersonalizzazioneAvviso;
 import it.govpay.pendenze.entity.OpzionePagamento;
 import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.pendenze.entity.PosizioneDebitoria;
@@ -97,7 +98,7 @@ class AvvisoPdfPayloadMapperTest {
     @Test
     void mappaCreditoreDebitoreETitolo() {
         DominioEntity dominio = dominio();
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null);
 
         assertThat(notice.getLanguage()).isEqualTo(Languages.IT);
         assertThat(notice.getTitle()).isEqualTo("Diritti di segreteria");
@@ -119,7 +120,7 @@ class AvvisoPdfPayloadMapperTest {
                 .stazione(new StazioneEntity())
                 .build();
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null);
 
         assertThat(notice.getCreditor().getCbillCode()).isEqualTo("ABCDE");
     }
@@ -129,14 +130,14 @@ class AvvisoPdfPayloadMapperTest {
         DominioEntity dominio = dominio();
         dominio.setPagamentoSito(true);
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null);
 
         assertThat(notice.getCreditor().getPayOnWebsite()).isTrue();
     }
 
     @Test
     void payOnWebsiteFalseSeIlDominioNonConsenteIlPagamentoDalSito() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getCreditor().getPayOnWebsite()).isFalse();
     }
@@ -147,21 +148,21 @@ class AvvisoPdfPayloadMapperTest {
         DominioEntity dominio = dominio();
         dominio.setPagamentoSito(null);
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null);
 
         assertThat(notice.getCreditor().getPayOnWebsite()).isFalse();
     }
 
     @Test
     void cbillCodeAssenteSeDominioNonLoHaConfigurato() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getCreditor().getCbillCode()).isNull();
     }
 
     @Test
     void indirizzoAssenteNonValorizzaAddressLine1() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), null), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), null), null);
 
         assertThat(notice.getDebtor().getAddressLine1()).isNull();
     }
@@ -172,7 +173,7 @@ class AvvisoPdfPayloadMapperTest {
     void firstLogoVuotoSeIlDominioNonHaUnLogoCaricato() {
         when(dominioLogoRepository.findLogoByCodDominio("12345678901")).thenReturn(Optional.empty());
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getFirstLogo()).isEmpty();
     }
@@ -183,7 +184,7 @@ class AvvisoPdfPayloadMapperTest {
     void firstLogoVuotoSeLaColonnaLogoENulla() {
         when(dominioLogoRepository.findLogoByCodDominio("12345678901")).thenReturn(Optional.ofNullable(null));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getFirstLogo()).isEmpty();
     }
@@ -193,14 +194,14 @@ class AvvisoPdfPayloadMapperTest {
         byte[] logo = { 1, 2, 3 };
         when(dominioLogoRepository.findLogoByCodDominio("12345678901")).thenReturn(Optional.of(logo));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getFirstLogo()).isEqualTo(logo);
     }
 
     @Test
     void fullQrcodeENoticeNumberDallaPendenza() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getFull().getNoticeNumber()).isEqualTo("001123456789012345");
         assertThat(notice.getFull().getQrcode())
@@ -210,16 +211,14 @@ class AvvisoPdfPayloadMapperTest {
 
     @Test
     void nessunaLinguaSecondariaSeAssente() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null,
-                null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getSecondLanguage()).isNull();
     }
 
     @Test
     void linguaSecondariaValorizzataImpostaBilinguismo() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), LinguaSecondaria.EN, null,
-                null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), personalizzazione(LinguaSecondaria.EN, null, null, null));
 
         assertThat(notice.getSecondLanguage().getBilinguism()).isTrue();
         assertThat(notice.getSecondLanguage().getLanguage()).isEqualTo(Languages.EN);
@@ -250,7 +249,7 @@ class AvvisoPdfPayloadMapperTest {
 
     @Test
     void titleEhLaDescrizioneDellaPosizioneDebitoria() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getTitle()).isEqualTo("Diritti di segreteria");
     }
@@ -266,7 +265,7 @@ class AvvisoPdfPayloadMapperTest {
         Pendenza pendenza = pendenza(dominio(), "Via Roma");
         pendenza.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale specifica della rata"));
 
-        PaymentNotice notice = mapper.toPaymentNoticeDocumento(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNoticeDocumento(pendenza, null);
 
         assertThat(notice.getTitle()).isEqualTo("Diritti di segreteria");
     }
@@ -276,23 +275,21 @@ class AvvisoPdfPayloadMapperTest {
         Pendenza pendenza = pendenza(dominio(), "Via Roma");
         pendenza.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale specifica della rata"));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getTitle()).isEqualTo("Causale specifica della rata");
     }
 
     @Test
     void secondLanguageTitleEhCausaleTradottaSeValorizzata() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), LinguaSecondaria.EN,
-                "Secretarial fees", null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), personalizzazione(LinguaSecondaria.EN, "Secretarial fees", null, null));
 
         assertThat(notice.getSecondLanguage().getTitle()).isEqualTo("Secretarial fees");
     }
 
     @Test
     void secondLanguageTitleAssenteSeCausaleTradottaNonValorizzata() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), LinguaSecondaria.EN, null,
-                null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), personalizzazione(LinguaSecondaria.EN, null, null, null));
 
         assertThat(notice.getSecondLanguage().getTitle()).isNull();
     }
@@ -301,22 +298,21 @@ class AvvisoPdfPayloadMapperTest {
 
     @Test
     void informativaImportoAssenteDiDefault() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getInformativaImporto()).isNull();
     }
 
     @Test
     void informativaImportoValorizzataInoltrataAGovpayStampe() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null,
-                "Testo personalizzato", null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), personalizzazione(null, null, "Testo personalizzato", null));
 
         assertThat(notice.getInformativaImporto()).isEqualTo("Testo personalizzato");
     }
 
     @Test
     void informativaImportoVuotaInoltrataCosiComE() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, "", null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), personalizzazione(null, null, "", null));
 
         assertThat(notice.getInformativaImporto()).isEmpty();
     }
@@ -325,18 +321,22 @@ class AvvisoPdfPayloadMapperTest {
 
     @Test
     void secondLanguageInformativaImportoAssenteSeNonValorizzata() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), LinguaSecondaria.EN, null,
-                null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), personalizzazione(LinguaSecondaria.EN, null, null, null));
 
         assertThat(notice.getSecondLanguage().getInformativaImporto()).isNull();
     }
 
     @Test
     void secondLanguageInformativaImportoInoltrataAGovpayStampe() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), LinguaSecondaria.EN, null,
-                "Testo personalizzato", "Custom text");
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), personalizzazione(LinguaSecondaria.EN, null, "Testo personalizzato", "Custom text"));
 
         assertThat(notice.getSecondLanguage().getInformativaImporto()).isEqualTo("Custom text");
+    }
+
+    private static PersonalizzazioneAvviso personalizzazione(LinguaSecondaria lingua, String causaleTradotta,
+            String informativaImporto, String informativaImportoTradotta) {
+        return new PersonalizzazioneAvviso().linguaSecondaria(lingua).causaleTradotta(causaleTradotta)
+                .informativaImporto(informativaImporto).informativaImportoTradotta(informativaImportoTradotta);
     }
 
     // --- bollettino postale: valorizzazione dell'IBAN (govpay-stampe lo esige con postal=true) ---
@@ -356,7 +356,7 @@ class AvvisoPdfPayloadMapperTest {
 
     @Test
     void pendenzaSenzaVociNonEPostale() {
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
 
         assertThat(notice.getPostal()).isFalse();
         assertThat(notice.getFull().getIban()).isNull();
@@ -369,7 +369,7 @@ class AvvisoPdfPayloadMapperTest {
         when(ibanAccreditoRepository.findById(10L))
                 .thenReturn(Optional.of(iban("IT60X0542811101000000123456", true)));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getPostal()).isTrue();
         assertThat(notice.getFull().getIban().getIbanCode()).isEqualTo("IT60X0542811101000000123456");
@@ -387,7 +387,7 @@ class AvvisoPdfPayloadMapperTest {
         tributo.setIbanAccredito(iban("IT60X0542811101000000999999", true));
         when(tributoRepository.findById(20L)).thenReturn(Optional.of(tributo));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getPostal()).isTrue();
         assertThat(notice.getFull().getIban().getIbanCode()).isEqualTo("IT60X0542811101000000999999");
@@ -402,7 +402,7 @@ class AvvisoPdfPayloadMapperTest {
         when(ibanAccreditoRepository.findById(10L))
                 .thenReturn(Optional.of(iban("IT60X0542811101000000123456", true)));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getFull().getIban().getIbanCode()).isEqualTo("IT60X0542811101000000123456");
     }
@@ -419,7 +419,7 @@ class AvvisoPdfPayloadMapperTest {
         when(ibanAccreditoRepository.findById(11L))
                 .thenReturn(Optional.of(iban("IT60X0542811101000000777777", true)));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getPostal()).isTrue();
         assertThat(notice.getFull().getIban().getIbanCode()).isEqualTo("IT60X0542811101000000777777");
@@ -432,7 +432,7 @@ class AvvisoPdfPayloadMapperTest {
         when(ibanAccreditoRepository.findById(10L))
                 .thenReturn(Optional.of(iban("IT60X0542811101000000123456", false)));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getPostal()).isFalse();
         assertThat(notice.getFull().getIban()).isNull();
@@ -448,7 +448,7 @@ class AvvisoPdfPayloadMapperTest {
         accredito.setAutStampaPoste("AUT. 123/2026");
         when(ibanAccreditoRepository.findById(10L)).thenReturn(Optional.of(accredito));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getFull().getIban().getOwnerBusinessName()).isEqualTo("Comune di Test");
         assertThat(notice.getFull().getIban().getPostalAuthMessage()).isEqualTo("AUT. 123/2026");
@@ -462,7 +462,7 @@ class AvvisoPdfPayloadMapperTest {
         accredito.setIntestatario("A".repeat(60));
         when(ibanAccreditoRepository.findById(10L)).thenReturn(Optional.of(accredito));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getFull().getIban().getOwnerBusinessName()).hasSize(50);
     }
@@ -492,7 +492,7 @@ class AvvisoPdfPayloadMapperTest {
                 .stazione(new StazioneEntity())
                 .build();
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio, "Via Roma"), null);
 
         assertThat(notice.getCreditor().getBusinessName()).hasSize(50);
     }
@@ -502,7 +502,7 @@ class AvvisoPdfPayloadMapperTest {
         Debitore soggetto = soggettoCon("B".repeat(80), "Via Roma", "10", "00100", "Roma", "RM");
         Pendenza pendenza = pendenzaConSoggetto(dominio(), soggetto);
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getDebtor().getFullName()).hasSize(70);
     }
@@ -514,7 +514,7 @@ class AvvisoPdfPayloadMapperTest {
                 "RM");
         Pendenza pendenza = pendenzaConSoggetto(dominio(), soggetto);
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getDebtor().getAddressLine1()).hasSize(70);
     }
@@ -526,7 +526,7 @@ class AvvisoPdfPayloadMapperTest {
                 "D".repeat(35), "E".repeat(35));
         Pendenza pendenza = pendenzaConSoggetto(dominio(), soggetto);
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getDebtor().getAddressLine2()).hasSize(70);
     }
@@ -582,9 +582,9 @@ class AvvisoPdfPayloadMapperTest {
         DominioEntity dominio = dominio();
         List<List<Pendenza>> unaSolaOpzione = List.of(List.of(pendenza(dominio, "Via Roma")));
 
-        assertThatThrownBy(() -> mapper.toPaymentNoticeOpzioni(unaSolaOpzione))
+        assertThatThrownBy(() -> mapper.toPaymentNoticeOpzioni(unaSolaOpzione, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> mapper.toPaymentNoticeOpzioni(null))
+        assertThatThrownBy(() -> mapper.toPaymentNoticeOpzioni(null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -594,7 +594,7 @@ class AvvisoPdfPayloadMapperTest {
         Pendenza unicaA = pendenza(dominio, "Via Roma");
         Pendenza unicaB = pendenza(dominio, "Via Milano");
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)));
+        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)), null);
 
         assertThat(notice.getFull()).isNull();
         assertThat(notice.getInstalments()).isEmpty();
@@ -613,7 +613,7 @@ class AvvisoPdfPayloadMapperTest {
         Pendenza rata2 = pendenza(dominio, "Via Milano");
         rata2.setNumeroRata(2);
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unica), List.of(rata1, rata2)));
+        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unica), List.of(rata1, rata2)), null);
 
         assertThat(notice.getOptions()).hasSize(2);
         assertThat(notice.getOptions().get(0).getFull()).isNotNull();
@@ -627,7 +627,7 @@ class AvvisoPdfPayloadMapperTest {
         Pendenza prima = pendenza(dominio, "Via Roma");
         Pendenza seconda = pendenza(dominio, "Via Milano");
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(prima), List.of(seconda)));
+        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(prima), List.of(seconda)), null);
 
         assertThat(notice.getCreditor().getFiscalCode()).isEqualTo(dominio.getCodDominio());
         assertThat(notice.getTitle()).isEqualTo("Diritti di segreteria");
@@ -648,7 +648,7 @@ class AvvisoPdfPayloadMapperTest {
         prima.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale della prima pendenza"));
         Pendenza seconda = pendenza(dominio, "Via Milano");
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(prima), List.of(seconda)));
+        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(prima), List.of(seconda)), null);
 
         assertThat(notice.getTitle()).isEqualTo("Diritti di segreteria");
     }
@@ -661,7 +661,7 @@ class AvvisoPdfPayloadMapperTest {
         pendenza.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO);
         pendenza.getOpzionePagamento().setGiorni(5);
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getFull()).isNull();
         assertThat(notice.getReducedPayments()).hasSize(1);
@@ -677,7 +677,7 @@ class AvvisoPdfPayloadMapperTest {
         pendenza.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA_OLTRE);
         pendenza.getOpzionePagamento().setGiorni(5);
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getFull()).isNull();
         assertThat(notice.getReducedPayments()).hasSize(1);
@@ -690,7 +690,7 @@ class AvvisoPdfPayloadMapperTest {
         Pendenza pendenza = pendenza(dominio(), "Via Roma");
         pendenza.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA);
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getFull()).isNotNull();
         assertThat(notice.getReducedPayments()).isEmpty();
@@ -705,7 +705,7 @@ class AvvisoPdfPayloadMapperTest {
         when(ibanAccreditoRepository.findById(10L))
                 .thenReturn(Optional.of(iban("IT60X0542811101000000123456", true)));
 
-        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getPostal()).isTrue();
         assertThat(notice.getReducedPayments().get(0).getIban().getIbanCode())
@@ -720,7 +720,7 @@ class AvvisoPdfPayloadMapperTest {
         unicaB.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO);
         unicaB.getOpzionePagamento().setGiorni(10);
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)));
+        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)), null);
 
         assertThat(notice.getOptions().get(0).getFull()).isNotNull();
         assertThat(notice.getOptions().get(0).getReducedPayments()).isEmpty();
@@ -745,7 +745,7 @@ class AvvisoPdfPayloadMapperTest {
         rata2.setNumeroRata(2);
         // rata2 senza IBAN postale: configurazione mista
 
-        PaymentNotice notice = mapper.toPaymentNoticeRate(List.of(rata1, rata2));
+        PaymentNotice notice = mapper.toPaymentNoticeRate(List.of(rata1, rata2), null);
 
         assertThat(notice.getPostal()).isFalse();
     }
@@ -764,7 +764,7 @@ class AvvisoPdfPayloadMapperTest {
         when(ibanAccreditoRepository.findById(11L))
                 .thenReturn(Optional.of(iban("IT60X0542811101000000777777", true)));
 
-        PaymentNotice notice = mapper.toPaymentNoticeRate(List.of(rata1, rata2));
+        PaymentNotice notice = mapper.toPaymentNoticeRate(List.of(rata1, rata2), null);
 
         assertThat(notice.getPostal()).isTrue();
     }
@@ -779,7 +779,7 @@ class AvvisoPdfPayloadMapperTest {
         Pendenza unicaB = pendenza(dominio, "Via Milano");
         // unicaB senza IBAN postale: configurazione mista fra opzioni alternative
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)));
+        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)), null);
 
         assertThat(notice.getPostal()).isFalse();
     }
@@ -788,9 +788,9 @@ class AvvisoPdfPayloadMapperTest {
 
     @Test
     void toPaymentNoticeSoglieRifiutaListaVuota() {
-        assertThatThrownBy(() -> mapper.toPaymentNoticeSoglie(List.of()))
+        assertThatThrownBy(() -> mapper.toPaymentNoticeSoglie(List.of(), null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> mapper.toPaymentNoticeSoglie(null))
+        assertThatThrownBy(() -> mapper.toPaymentNoticeSoglie(null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -804,7 +804,7 @@ class AvvisoPdfPayloadMapperTest {
         entro.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO);
         entro.getOpzionePagamento().setGiorni(5);
 
-        PaymentNotice notice = mapper.toPaymentNoticeSoglie(List.of(oltre, entro));
+        PaymentNotice notice = mapper.toPaymentNoticeSoglie(List.of(oltre, entro), null);
 
         assertThat(notice.getFull()).isNull();
         assertThat(notice.getInstalments()).isEmpty();
@@ -824,7 +824,7 @@ class AvvisoPdfPayloadMapperTest {
         oltre5.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA_OLTRE);
         oltre5.getOpzionePagamento().setGiorni(5);
 
-        PaymentNotice notice = mapper.toPaymentNoticeSoglie(List.of(entro10, oltre5));
+        PaymentNotice notice = mapper.toPaymentNoticeSoglie(List.of(entro10, oltre5), null);
 
         assertThat(notice.getReducedPayments().get(0).getThresholdType()).isEqualTo(ThresholdType.OLTRE);
         assertThat(notice.getReducedPayments().get(0).getThresholdDays()).isEqualTo(5);
@@ -888,7 +888,7 @@ class AvvisoPdfPayloadMapperTest {
         scontato.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA_SCONTATO);
         scontato.setImporto(100.0);
 
-        CdsViolation violazione = mapper.toCdsViolation(List.of(List.of(ridotto), List.of(scontato)));
+        CdsViolation violazione = mapper.toCdsViolation(List.of(List.of(ridotto), List.of(scontato)), null);
 
         assertThat(violazione.getReducedAmount().getAmount()).isEqualTo(70.0);
         assertThat(violazione.getDiscountedAmount().getAmount()).isEqualTo(100.0);
@@ -909,8 +909,88 @@ class AvvisoPdfPayloadMapperTest {
         scontato.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA_SCONTATO);
         // scontato senza IBAN postale: configurazione mista
 
-        CdsViolation violazione = mapper.toCdsViolation(List.of(List.of(ridotto), List.of(scontato)));
+        CdsViolation violazione = mapper.toCdsViolation(List.of(List.of(ridotto), List.of(scontato)), null);
 
         assertThat(violazione.getPostal()).isFalse();
+    }
+
+    // --- la personalizzazione vale per ogni tipo di avviso ---
+
+    private static PersonalizzazioneAvviso personalizzazioneCompleta() {
+        return personalizzazione(LinguaSecondaria.DE, "Titel", "Testo italiano", "Deutscher Text");
+    }
+
+    private static void verificaPersonalizzazioneCompleta(PaymentNotice notice) {
+        assertThat(notice.getInformativaImporto()).isEqualTo("Testo italiano");
+        assertThat(notice.getSecondLanguage().getBilinguism()).isTrue();
+        assertThat(notice.getSecondLanguage().getLanguage()).isEqualTo(Languages.DE);
+        assertThat(notice.getSecondLanguage().getTitle()).isEqualTo("Titel");
+        assertThat(notice.getSecondLanguage().getInformativaImporto()).isEqualTo("Deutscher Text");
+    }
+
+    private Pendenza soglia(DominioEntity dominio, TipologiaOpzionePagamento tipologia) {
+        Pendenza pendenza = pendenza(dominio, "Via Roma");
+        pendenza.getOpzionePagamento().setTipologia(tipologia);
+        pendenza.getOpzionePagamento().setGiorni(5);
+        return pendenza;
+    }
+
+    @Test
+    void personalizzazioneApplicataAllAvvisoDelDocumentoConUnaSolaRata() {
+        verificaPersonalizzazioneCompleta(
+                mapper.toPaymentNoticeDocumento(pendenza(dominio(), "Via Roma"), personalizzazioneCompleta()));
+    }
+
+    @Test
+    void personalizzazioneApplicataAllAvvisoARate() {
+        DominioEntity dominio = dominio();
+        List<Pendenza> rate = List.of(pendenza(dominio, "Via Roma"), pendenza(dominio, "Via Roma"));
+
+        verificaPersonalizzazioneCompleta(mapper.toPaymentNoticeRate(rate, personalizzazioneCompleta()));
+    }
+
+    @Test
+    void personalizzazioneApplicataAllAvvisoConOpzioni() {
+        DominioEntity dominio = dominio();
+        List<List<Pendenza>> opzioni = List.of(List.of(pendenza(dominio, "Via Roma")),
+                List.of(pendenza(dominio, "Via Milano")));
+
+        verificaPersonalizzazioneCompleta(mapper.toPaymentNoticeOpzioni(opzioni, personalizzazioneCompleta()));
+    }
+
+    @Test
+    void personalizzazioneApplicataAllAvvisoConSoglie() {
+        DominioEntity dominio = dominio();
+        List<Pendenza> soglie = List.of(soglia(dominio, TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO),
+                soglia(dominio, TipologiaOpzionePagamento.SOLUZIONE_UNICA_OLTRE));
+
+        verificaPersonalizzazioneCompleta(mapper.toPaymentNoticeSoglie(soglie, personalizzazioneCompleta()));
+    }
+
+    @Test
+    void toCdsViolationApplicaLinguaECausaleMaNonLaNotaSullImporto() {
+        DominioEntity dominio = dominio();
+        List<List<Pendenza>> opzioni = List.of(
+                List.of(soglia(dominio, TipologiaOpzionePagamento.SOLUZIONE_UNICA_RIDOTTO)),
+                List.of(soglia(dominio, TipologiaOpzionePagamento.SOLUZIONE_UNICA_SCONTATO)));
+
+        CdsViolation violazione = mapper.toCdsViolation(opzioni, personalizzazioneCompleta());
+
+        assertThat(violazione.getSecondLanguage().getLanguage()).isEqualTo(Languages.DE);
+        assertThat(violazione.getSecondLanguage().getTitle()).isEqualTo("Titel");
+        assertThat(violazione.getSecondLanguage().getInformativaImporto()).isNull();
+    }
+
+    @Test
+    void toCdsViolationSenzaLinguaSecondariaResaSoloInItaliano() {
+        DominioEntity dominio = dominio();
+        List<List<Pendenza>> opzioni = List.of(
+                List.of(soglia(dominio, TipologiaOpzionePagamento.SOLUZIONE_UNICA_RIDOTTO)),
+                List.of(soglia(dominio, TipologiaOpzionePagamento.SOLUZIONE_UNICA_SCONTATO)));
+
+        CdsViolation violazione = mapper.toCdsViolation(opzioni,
+                personalizzazione(null, "Titel", "Testo italiano", null));
+
+        assertThat(violazione.getSecondLanguage()).isNull();
     }
 }

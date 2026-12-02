@@ -14,6 +14,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -1569,6 +1571,21 @@ class PendenzaControllerTest {
                         .content("""
                                 { "linguaSecondaria": "en" }
                                 """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "   " })
+    @DisplayName("POST /pendenze/{idA2A}/{idPendenza}/stampa restituisce 400 se causaleTradotta e' vuota o di "
+            + "soli spazi con linguaSecondaria specificato")
+    void getStampaPendenzaPdfRestituisce400SeCausaleTradottaVuota(String causaleTradotta) throws Exception {
+        creaPosizioneConPendenza("pos-stampa-vuota", "12345678901", "pend-stampa-vuota");
+
+        mockMvc.perform(post("/pendenze/{idA2A}/{idPendenza}/stampa", "A2A-TEST", "pend-stampa-vuota")
+                        .accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"linguaSecondaria\": \"en\", \"causaleTradotta\": \"" + causaleTradotta + "\" }"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
     }

@@ -28,6 +28,7 @@ import it.govpay.pendenze.api.model.NuovaPosizioneDebitoria;
 import it.govpay.pendenze.api.model.OpzionePagamento;
 import it.govpay.pendenze.api.model.PatchOp;
 import it.govpay.pendenze.api.model.Pagination;
+import it.govpay.pendenze.api.model.PersonalizzazioneAvviso;
 import it.govpay.pendenze.api.model.PosizioneDebitoriaIndex;
 import it.govpay.pendenze.api.model.PosizioniDebitorie;
 import it.govpay.pendenze.api.rest.PosizioniDebitorieApi;
@@ -176,13 +177,16 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
      * invece di {@code full}. {@code postal} e' {@code true} solo se TUTTE le pendenze di TUTTE
      * le opzioni stampabili hanno un IBAN postale.</p>
      *
-     * <p>Nessun parametro {@code linguaSecondaria}/{@code causaleTradotta}: l'avviso e' sempre
-     * in italiano. Nome del file: {@code <idPosizioneDebitoria>.pdf}.</p>
+     * <p>La {@link PersonalizzazioneAvviso} nel corpo, facoltativa, vale per ogni layout;
+     * {@code causaleTradotta} traduce la descrizione della posizione ed e' obbligatoria con
+     * {@code linguaSecondaria} (400). La nota sull'importo dell'avviso di violazione del Codice
+     * della Strada non e' personalizzabile. Nome del file:
+     * {@code <idPosizioneDebitoria>.pdf}.</p>
      */
     @Override
     @Transactional(readOnly = true)
     public ResponseEntity<Resource> getStampaPosizioneDebitoria(String idA2A, String idPosizioneDebitoria,
-            String idDebitore) {
+            String idDebitore, PersonalizzazioneAvviso personalizzazioneAvviso) {
         aclAuthorizer.richiedeLettura();
         currentApplicazioneService.verificaIdA2A(idA2A);
         verificaAcceptCompatibileConPdf();
@@ -192,7 +196,9 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna posizione debitoria con "
                         + "idPosizioneDebitoria [" + idPosizioneDebitoria + "] per idA2A [" + idA2A + "]"));
 
-        List<List<Pendenza>> opzioni = opzioniStampabili(debitoreDaStampare(posizione, idDebitore));
+        var debitore = debitoreDaStampare(posizione, idDebitore);
+        AvvisoPdfPayloadMapper.verificaCausaleTradotta(personalizzazioneAvviso);
+        List<List<Pendenza>> opzioni = opzioniStampabili(debitore);
         if (opzioni.isEmpty()) {
             throw new AvvisoDocumentoNonDisponibileException("Non sono state trovate opzioni di pagamento con rate "
                     + "pagabili da includere nella stampa della posizione debitoria [idA2A: " + idA2A
@@ -215,18 +221,19 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
         if (opzioni.size() == 1) {
             List<Pendenza> pendenzeOpzione = opzioni.get(0);
             PaymentNotice payload = pendenzeOpzione.size() == 1
-                    ? avvisoPdfPayloadMapper.toPaymentNoticeDocumento(pendenzeOpzione.get(0), null, null, null, null)
-                    : avvisoPdfPayloadMapper.toPaymentNoticeRate(pendenzeOpzione);
+                    ? avvisoPdfPayloadMapper.toPaymentNoticeDocumento(pendenzeOpzione.get(0), personalizzazioneAvviso)
+                    : avvisoPdfPayloadMapper.toPaymentNoticeRate(pendenzeOpzione, personalizzazioneAvviso);
             chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
         } else if (AvvisoPdfPayloadMapper.sonoRidottoEScontato(opzioni)) {
-            var payload = avvisoPdfPayloadMapper.toCdsViolation(opzioni);
+            var payload = avvisoPdfPayloadMapper.toCdsViolation(opzioni, personalizzazioneAvviso);
             chiamataStampe = output -> stampeClient.streamCdsViolation(payload, output);
         } else if (AvvisoPdfPayloadMapper.sonoTutteSoglie(opzioni)) {
             PaymentNotice payload = avvisoPdfPayloadMapper
-                    .toPaymentNoticeSoglie(opzioni.stream().map(o -> o.get(0)).toList());
+                    .toPaymentNoticeSoglie(opzioni.stream().map(o -> o.get(0)).toList(), personalizzazioneAvviso);
             chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
         } else {
-            PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeOpzioni(opzioni);
+            PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeOpzioni(opzioni,
+                    personalizzazioneAvviso);
             chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
         }
 
