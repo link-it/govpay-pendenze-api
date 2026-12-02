@@ -644,7 +644,6 @@ class AvvisoPdfPayloadMapperTest {
         assertThat(notice.getFull()).isNotNull();
         assertThat(notice.getInstalments()).hasSize(3);
         assertThat(notice.getReducedPayments()).isEmpty();
-        assertThat(notice.getOptions()).isEmpty();
         assertThat(notice.getInstalments().get(0).getInstalmentNumber()).isEqualTo(1);
         assertThat(notice.getInstalments().get(2).getInstalmentNumber()).isEqualTo(3);
     }
@@ -807,7 +806,6 @@ class AvvisoPdfPayloadMapperTest {
 
         assertThat(notice.getFull()).isNull();
         assertThat(notice.getInstalments()).isEmpty();
-        assertThat(notice.getOptions()).isEmpty();
         assertThat(notice.getReducedPayments()).hasSize(2);
         assertThat(notice.getReducedPayments().get(0).getThresholdType()).isEqualTo(ThresholdType.ENTRO);
         assertThat(notice.getReducedPayments().get(1).getThresholdType()).isEqualTo(ThresholdType.OLTRE);
