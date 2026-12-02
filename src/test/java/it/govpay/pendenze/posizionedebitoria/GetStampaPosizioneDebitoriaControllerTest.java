@@ -78,7 +78,7 @@ import tools.jackson.databind.ObjectMapper;
  * di govpay-stampe). Le posizioni vengono create tramite {@code POST /posizioni-debitorie},
  * compreso il caso con più di un'{@code opzioniPagamento} nello stesso body (opzioni
  * alternative). Lo stub conserva l'ultimo payload ricevuto, per verificare
- * {@code full}/{@code instalments}/{@code options} effettivamente inviati.
+ * {@code full}/{@code instalments}/{@code reduced_payments} effettivamente inviati.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -351,21 +351,57 @@ class GetStampaPosizioneDebitoriaControllerTest {
     }
 
     @Test
-    @DisplayName("due opzioni alternative ancora disponibili: 200, un solo PDF con 'options' (2 elementi), "
-            + "nessun 'full'/'instalments' a livello di documento")
-    void dueOpzioniAlternativeDisponibili() throws Exception {
+    @DisplayName("rata unica e piano rateale ancora disponibili: 200, un solo PDF con 'full' e 'instalments', "
+            + "nessuna 'options'")
+    void rataUnicaEPianoRateale() throws Exception {
         String idPosizioneDebitoria = creaConDueOpzioniAlternative("pos-stampa-opzioni", 1, 2);
 
         mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
 
         JsonNode payload = ultimoPayload();
-        assertTrue(payload.get("full") == null || payload.get("full").isNull());
-        assertTrue(payload.get("instalments") == null || payload.get("instalments").isEmpty());
-        JsonNode options = payload.get("options");
-        assertEquals(2, options.size());
-        assertNotNull(options.get(0).get("full"));
-        assertEquals(2, options.get(1).get("instalments").size());
+        assertNotNull(payload.get("full"));
+        assertFalse(payload.get("full").isNull());
+        assertEquals(2, payload.get("instalments").size());
+        assertTrue(payload.get("options") == null || payload.get("options").isEmpty());
+    }
+
+    @Test
+    @DisplayName("una sola SOLUZIONE_UNICA con piu' pendenze: 422, non viene stampata come piano rateale")
+    void soluzioneUnicaConPiuPendenzeERifiutata() throws Exception {
+        String idPosizioneDebitoria = creaConUnaOpzione("pos-stampa-unica-multipla", 2, "SOLUZIONE_UNICA");
+
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.status").value(422));
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @Test
+    @DisplayName("piano rateale e rata unica in ordine inverso nel corpo di creazione: 200, stesso avviso")
+    void pianoRatealeERataUnicaInOrdineInverso() throws Exception {
+        String idPosizioneDebitoria = creaConDueOpzioniAlternative("pos-stampa-inverso", 3, 1);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk());
+
+        JsonNode payload = ultimoPayload();
+        assertFalse(payload.get("full").isNull());
+        assertEquals(3, payload.get("instalments").size());
+    }
+
+    @Test
+    @DisplayName("due piani rateali, o due rate uniche: 422, nessuna chiamata a govpay-stampe")
+    void altreCombinazioniDiOpzioniSonoRifiutate() throws Exception {
+        mockMvc.perform(post(PATH, PRINCIPAL, creaConDueOpzioniAlternative("pos-stampa-due-piani", 2, 3))
+                        .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.status").value(422));
+        mockMvc.perform(post(PATH, PRINCIPAL, creaConDueOpzioniAlternative("pos-stampa-due-uniche", 1, 1))
+                        .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.status").value(422));
+        assertEquals(0, CHIAMATE.get());
     }
 
     @Test
@@ -522,6 +558,10 @@ class GetStampaPosizioneDebitoriaControllerTest {
 
     /** Un'unica opzione {@code SOLUZIONE_UNICA}/piano rateale con {@code numeroRate} pendenze. */
     private String creaConUnaOpzione(String codDocumento, int numeroRate) throws Exception {
+        return creaConUnaOpzione(codDocumento, numeroRate, numeroRate > 1 ? "PIANO_RATEALE" : "SOLUZIONE_UNICA");
+    }
+
+    private String creaConUnaOpzione(String codDocumento, int numeroRate, String tipologia) throws Exception {
         StringBuilder pendenze = new StringBuilder();
         for (int i = 1; i <= numeroRate; i++) {
             if (i > 1) {
@@ -547,8 +587,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
                   "debitori": [ { "soggetto": { "tipo": "F", "identificativo": "FRRPLA90C41H501Y", "anagrafica": "Paola Ferrari" },
                                   "opzioniPagamento": [ { "tipologia": "%s", "pendenze": [ %s ] } ] } ]
                 }
-                """.formatted(codDocumento, ID_DOMINIO, numeroRate > 1 ? "PIANO_RATEALE" : "SOLUZIONE_UNICA",
-                pendenze);
+                """.formatted(codDocumento, ID_DOMINIO, tipologia, pendenze);
 
         mockMvc.perform(post("/posizioni-debitorie/{idA2A}", PRINCIPAL)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -775,12 +814,12 @@ class GetStampaPosizioneDebitoriaControllerTest {
     }
 
     @Test
-    @DisplayName("personalizzazione inviata nell'avviso con piu' opzioni")
-    void personalizzazioneNellAvvisoConOpzioni() throws Exception {
+    @DisplayName("personalizzazione inviata nell'avviso con rata unica e piano rateale")
+    void personalizzazioneNellAvvisoConUnicaERate() throws Exception {
         JsonNode payload = stampaConCorpo(creaConDueOpzioniAlternative("pos-lingua-opzioni", 1, 2),
                 PERSONALIZZAZIONE);
 
-        assertEquals(2, payload.get("options").size());
+        assertEquals(2, payload.get("instalments").size());
         verificaPersonalizzazione(payload);
     }
 

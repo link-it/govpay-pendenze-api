@@ -160,16 +160,19 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
      *
      * <p><b>Layout</b>: esattamente un'opzione stampabile produce lo stesso avviso di
      * {@code getStampaPendenza}/{@code getAvvisiDocumento} (rata unica se l'opzione ha una sola
-     * pendenza pagabile, cumulativo se ne ha piu' di una). Se le opzioni stampabili sono
+     * pendenza pagabile, cumulativo se e' un piano rateale con piu' di una pendenza pagabile;
+     * una {@code SOLUZIONE_UNICA} con piu' pendenze e' rifiutata). Se le opzioni stampabili sono
      * esattamente la coppia {@code SOLUZIONE_UNICA_RIDOTTO}/{@code _SCONTATO} (violazione del
      * Codice della Strada), un PDF prodotto da {@code POST /cds_violation} di
      * {@code govpay-stampe} — vedi {@link AvvisoPdfPayloadMapper#toCdsViolation}. Se sono
      * esattamente la coppia {@code SOLUZIONE_UNICA_ENTRO}/{@code _OLTRE}, un solo PDF con
      * {@code PaymentNotice.reducedPayments} a due elementi, stessa pagina — vedi
-     * {@link AvvisoPdfPayloadMapper#toPaymentNoticeSoglie}. Altrimenti, con piu' di un'opzione
-     * stampabile, un solo PDF con {@code PaymentNotice.options}, una pagina (o piu', se
-     * l'opzione ha piu' rate) per opzione, mai condivisa — vedi
-     * {@link AvvisoPdfPayloadMapper#toPaymentNoticeOpzioni}. Marca da Bollo Telematica o
+     * {@link AvvisoPdfPayloadMapper#toPaymentNoticeSoglie}. Se sono una {@code SOLUZIONE_UNICA} e
+     * un {@code PIANO_RATEALE} con almeno due rate, un solo PDF con {@code PaymentNotice.full} e
+     * {@code PaymentNotice.instalments} — vedi
+     * {@link AvvisoPdfPayloadMapper#toPaymentNoticeUnicaERate}. Ogni altra combinazione con piu'
+     * di un'opzione stampabile e' rifiutata con {@link AvvisoDocumentoNonDisponibileException}.
+     * Marca da Bollo Telematica o
      * anagrafica debitore assente su QUALUNQUE pendenza stampabile di QUALUNQUE opzione fa
      * fallire l'intera stampa con 422.</p>
      *
@@ -220,6 +223,11 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
         java.util.function.Consumer<java.io.OutputStream> chiamataStampe;
         if (opzioni.size() == 1) {
             List<Pendenza> pendenzeOpzione = opzioni.get(0);
+            if (pendenzeOpzione.size() > 1 && !AvvisoPdfPayloadMapper.sonoRatePianoRateale(pendenzeOpzione)) {
+                throw new AvvisoDocumentoNonDisponibileException("Avviso non disponibile per la posizione "
+                        + "debitoria [idA2A: " + idA2A + " | idPosizioneDebitoria: " + idPosizioneDebitoria
+                        + "]: l'opzione di pagamento ha più pendenze ma non è un piano rateale.");
+            }
             PaymentNotice payload = pendenzeOpzione.size() == 1
                     ? avvisoPdfPayloadMapper.toPaymentNoticeDocumento(pendenzeOpzione.get(0), personalizzazioneAvviso)
                     : avvisoPdfPayloadMapper.toPaymentNoticeRate(pendenzeOpzione, personalizzazioneAvviso);
@@ -231,10 +239,15 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
             PaymentNotice payload = avvisoPdfPayloadMapper
                     .toPaymentNoticeSoglie(opzioni.stream().map(o -> o.get(0)).toList(), personalizzazioneAvviso);
             chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
-        } else {
-            PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeOpzioni(opzioni,
+        } else if (AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(opzioni)) {
+            PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeUnicaERate(opzioni,
                     personalizzazioneAvviso);
             chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
+        } else {
+            throw new AvvisoDocumentoNonDisponibileException("Avviso non disponibile per la posizione debitoria "
+                    + "[idA2A: " + idA2A + " | idPosizioneDebitoria: " + idPosizioneDebitoria + "]: con più opzioni "
+                    + "di pagamento pagabili la stampa è prevista solo per rata unica e piano rateale con almeno due "
+                    + "rate, ridotto e scontato, entro e oltre.");
         }
 
         currentResponse.setContentType(MediaType.APPLICATION_PDF_VALUE);

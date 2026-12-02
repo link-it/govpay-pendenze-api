@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -577,80 +578,90 @@ class AvvisoPdfPayloadMapperTest {
         assertThat(AvvisoPdfPayloadMapper.isAnagraficaDebitoreAssente(pendenza)).isTrue();
     }
 
-    @Test
-    void toPaymentNoticeOpzioniRifiutaMenoDiDueOpzioni() {
-        DominioEntity dominio = dominio();
-        List<List<Pendenza>> unaSolaOpzione = List.of(List.of(pendenza(dominio, "Via Roma")));
+    private Pendenza unicaPagabile(DominioEntity dominio, String indirizzo) {
+        Pendenza unica = pendenza(dominio, indirizzo);
+        unica.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA);
+        return unica;
+    }
 
-        assertThatThrownBy(() -> mapper.toPaymentNoticeOpzioni(unaSolaOpzione, null))
+    private List<Pendenza> pianoRateale(DominioEntity dominio, String indirizzo, int numeroRate) {
+        List<Pendenza> rate = new ArrayList<>();
+        for (int numeroRata = 1; numeroRata <= numeroRate; numeroRata++) {
+            Pendenza rata = pendenza(dominio, indirizzo);
+            rata.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.PIANO_RATEALE);
+            rata.setNumeroRata(numeroRata);
+            rate.add(rata);
+        }
+        return rate;
+    }
+
+    @Test
+    void sonoUnicaEPianoRatealeVeroInQualunqueOrdine() {
+        DominioEntity dominio = dominio();
+        List<Pendenza> unica = List.of(unicaPagabile(dominio, "Via Roma"));
+        List<Pendenza> piano = pianoRateale(dominio, "Via Roma", 2);
+
+        assertThat(AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(List.of(unica, piano))).isTrue();
+        assertThat(AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(List.of(piano, unica))).isTrue();
+    }
+
+    @Test
+    void sonoUnicaEPianoRatealeFalsoPerLeAltreCombinazioni() {
+        DominioEntity dominio = dominio();
+        List<Pendenza> unica = List.of(unicaPagabile(dominio, "Via Roma"));
+        List<Pendenza> altraUnica = List.of(unicaPagabile(dominio, "Via Roma"));
+        List<Pendenza> pianoDueRate = pianoRateale(dominio, "Via Roma", 2);
+        List<Pendenza> altroPiano = pianoRateale(dominio, "Via Roma", 3);
+        List<Pendenza> pianoUnaRata = pianoRateale(dominio, "Via Roma", 1);
+
+        assertThat(AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(List.of(unica, altraUnica))).isFalse();
+        assertThat(AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(List.of(pianoDueRate, altroPiano))).isFalse();
+        assertThat(AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(List.of(unica, pianoUnaRata))).isFalse();
+        assertThat(AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(List.of(unica, pianoDueRate, altroPiano))).isFalse();
+        assertThat(AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(List.of(unica))).isFalse();
+    }
+
+    @Test
+    void toPaymentNoticeUnicaERateRifiutaLeCombinazioniNonPrevisteELaListaNulla() {
+        DominioEntity dominio = dominio();
+        List<List<Pendenza>> dueUniche = List.of(List.of(unicaPagabile(dominio, "Via Roma")),
+                List.of(unicaPagabile(dominio, "Via Roma")));
+
+        assertThatThrownBy(() -> mapper.toPaymentNoticeUnicaERate(dueUniche, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> mapper.toPaymentNoticeOpzioni(null, null))
+        assertThatThrownBy(() -> mapper.toPaymentNoticeUnicaERate(null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void toPaymentNoticeOpzioniUnaRataPerOpzioneProduceFullSuCiascunaOpzione() {
+    void toPaymentNoticeUnicaERateProduceFullEInstalmentsNelloStessoAvviso() {
         DominioEntity dominio = dominio();
-        Pendenza unicaA = pendenza(dominio, "Via Roma");
-        Pendenza unicaB = pendenza(dominio, "Via Milano");
+        Pendenza unica = unicaPagabile(dominio, "Via Roma");
+        List<Pendenza> rate = pianoRateale(dominio, "Via Roma", 3);
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)), null);
+        PaymentNotice notice = mapper.toPaymentNoticeUnicaERate(List.of(rate, List.of(unica)), null);
 
-        assertThat(notice.getFull()).isNull();
-        assertThat(notice.getInstalments()).isEmpty();
-        assertThat(notice.getOptions()).hasSize(2);
-        assertThat(notice.getOptions().get(0).getFull()).isNotNull();
-        assertThat(notice.getOptions().get(0).getInstalments()).isEmpty();
-        assertThat(notice.getOptions().get(1).getFull()).isNotNull();
+        assertThat(notice.getFull()).isNotNull();
+        assertThat(notice.getInstalments()).hasSize(3);
+        assertThat(notice.getReducedPayments()).isEmpty();
+        assertThat(notice.getOptions()).isEmpty();
+        assertThat(notice.getInstalments().get(0).getInstalmentNumber()).isEqualTo(1);
+        assertThat(notice.getInstalments().get(2).getInstalmentNumber()).isEqualTo(3);
     }
 
     @Test
-    void toPaymentNoticeOpzioniPiuRateProduceInstalmentsSullOpzione() {
+    void toPaymentNoticeUnicaERateIntestazioneEOggettoDallaPosizione() {
         DominioEntity dominio = dominio();
-        Pendenza unica = pendenza(dominio, "Via Roma");
-        Pendenza rata1 = pendenza(dominio, "Via Milano");
-        rata1.setNumeroRata(1);
-        Pendenza rata2 = pendenza(dominio, "Via Milano");
-        rata2.setNumeroRata(2);
+        Pendenza unica = unicaPagabile(dominio, "Via Roma");
+        unica.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale della rata unica"));
+        List<Pendenza> rate = pianoRateale(dominio, "Via Milano", 2);
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unica), List.of(rata1, rata2)), null);
-
-        assertThat(notice.getOptions()).hasSize(2);
-        assertThat(notice.getOptions().get(0).getFull()).isNotNull();
-        assertThat(notice.getOptions().get(1).getFull()).isNull();
-        assertThat(notice.getOptions().get(1).getInstalments()).hasSize(2);
-    }
-
-    @Test
-    void toPaymentNoticeOpzioniIntestazioneDallaPrimaPendenzaDellaPrimaOpzione() {
-        DominioEntity dominio = dominio();
-        Pendenza prima = pendenza(dominio, "Via Roma");
-        Pendenza seconda = pendenza(dominio, "Via Milano");
-
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(prima), List.of(seconda)), null);
+        PaymentNotice notice = mapper.toPaymentNoticeUnicaERate(List.of(List.of(unica), rate), null);
 
         assertThat(notice.getCreditor().getFiscalCode()).isEqualTo(dominio.getCodDominio());
         assertThat(notice.getTitle()).isEqualTo("Diritti di segreteria");
+        assertThat(notice.getDebtor().getAddressLine1()).isEqualTo("Via Roma, 10");
         assertThat(notice.getPostal()).isFalse();
-    }
-
-    /**
-     * A differenza di {@link #titleEhLaCausaleDellaPendenzaSePresenteInvecePrecedenzaSullaDescrizione}
-     * ({@code toPaymentNotice}, rata unica): un avviso cumulativo copre più pendenze, quindi
-     * resta sempre sulla descrizione della posizione anche se la prima pendenza ha una causale
-     * propria — non avrebbe senso mostrare la causale di una sola delle rate come oggetto
-     * dell'intero avviso.
-     */
-    @Test
-    void toPaymentNoticeOpzioniIgnoraLaCausaleDellaPrimaPendenzaUsaSempreLaDescrizione() {
-        DominioEntity dominio = dominio();
-        Pendenza prima = pendenza(dominio, "Via Roma");
-        prima.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale della prima pendenza"));
-        Pendenza seconda = pendenza(dominio, "Via Milano");
-
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(prima), List.of(seconda)), null);
-
-        assertThat(notice.getTitle()).isEqualTo("Diritti di segreteria");
     }
 
     // --- reduced_payments: SOLUZIONE_UNICA_ENTRO/OLTRE non vanno in 'full' (perdono la soglia) ---
@@ -712,25 +723,6 @@ class AvvisoPdfPayloadMapperTest {
                 .isEqualTo("IT60X0542811101000000123456");
     }
 
-    @Test
-    void opzioneEntroDentroOpzioniAlternativeProduceReducedPaymentsSullOpzione() {
-        DominioEntity dominio = dominio();
-        Pendenza unicaA = pendenza(dominio, "Via Roma");
-        Pendenza unicaB = pendenza(dominio, "Via Milano");
-        unicaB.getOpzionePagamento().setTipologia(TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO);
-        unicaB.getOpzionePagamento().setGiorni(10);
-
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)), null);
-
-        assertThat(notice.getOptions().get(0).getFull()).isNotNull();
-        assertThat(notice.getOptions().get(0).getReducedPayments()).isEmpty();
-        assertThat(notice.getOptions().get(1).getFull()).isNull();
-        assertThat(notice.getOptions().get(1).getReducedPayments()).hasSize(1);
-        assertThat(notice.getOptions().get(1).getReducedPayments().get(0).getThresholdType())
-                .isEqualTo(ThresholdType.ENTRO);
-        assertThat(notice.getOptions().get(1).getReducedPayments().get(0).getThresholdDays()).isEqualTo(10);
-    }
-
     // --- postal: configurazione mista fra piu' rate/opzioni dello stesso avviso ---
 
     @Test
@@ -770,18 +762,25 @@ class AvvisoPdfPayloadMapperTest {
     }
 
     @Test
-    void toPaymentNoticeOpzioniPostaleSoloSeTutteLeOpzioniHannoUnIbanPostale() {
+    void toPaymentNoticeUnicaERatePostaleSoloSeTuttePendenzeHannoUnIbanPostale() {
         DominioEntity dominio = dominio();
-        Pendenza unicaA = pendenza(dominio, "Via Roma");
-        primaVoce(unicaA).setIdIbanAccredito(10L);
+        Pendenza unica = unicaPagabile(dominio, "Via Roma");
+        primaVoce(unica).setIdIbanAccredito(10L);
         when(ibanAccreditoRepository.findById(10L))
                 .thenReturn(Optional.of(iban("IT60X0542811101000000123456", true)));
-        Pendenza unicaB = pendenza(dominio, "Via Milano");
-        // unicaB senza IBAN postale: configurazione mista fra opzioni alternative
+        List<Pendenza> rate = pianoRateale(dominio, "Via Roma", 2);
+        primaVoce(rate.get(0)).setIdIbanAccredito(10L);
+        // la seconda rata senza IBAN postale: configurazione mista
 
-        PaymentNotice notice = mapper.toPaymentNoticeOpzioni(List.of(List.of(unicaA), List.of(unicaB)), null);
+        PaymentNotice mista = mapper.toPaymentNoticeUnicaERate(List.of(List.of(unica), rate), null);
 
-        assertThat(notice.getPostal()).isFalse();
+        assertThat(mista.getPostal()).isFalse();
+
+        primaVoce(rate.get(1)).setIdIbanAccredito(10L);
+
+        PaymentNotice postale = mapper.toPaymentNoticeUnicaERate(List.of(List.of(unica), rate), null);
+
+        assertThat(postale.getPostal()).isTrue();
     }
 
     // --- toPaymentNoticeSoglie: coppia ENTRO/OLTRE su una sola pagina, reduced_payments a due elementi ---
@@ -950,12 +949,12 @@ class AvvisoPdfPayloadMapperTest {
     }
 
     @Test
-    void personalizzazioneApplicataAllAvvisoConOpzioni() {
+    void personalizzazioneApplicataAllAvvisoConUnicaERate() {
         DominioEntity dominio = dominio();
-        List<List<Pendenza>> opzioni = List.of(List.of(pendenza(dominio, "Via Roma")),
-                List.of(pendenza(dominio, "Via Milano")));
+        List<List<Pendenza>> opzioni = List.of(List.of(unicaPagabile(dominio, "Via Roma")),
+                pianoRateale(dominio, "Via Roma", 2));
 
-        verificaPersonalizzazioneCompleta(mapper.toPaymentNoticeOpzioni(opzioni, personalizzazioneCompleta()));
+        verificaPersonalizzazioneCompleta(mapper.toPaymentNoticeUnicaERate(opzioni, personalizzazioneCompleta()));
     }
 
     @Test

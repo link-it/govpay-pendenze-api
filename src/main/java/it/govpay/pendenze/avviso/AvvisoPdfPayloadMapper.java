@@ -31,7 +31,6 @@ import it.govpay.stampe.client.model.Instalment;
 import it.govpay.stampe.client.model.Languages;
 import it.govpay.stampe.client.model.NoticeMetadataSecondLanguage;
 import it.govpay.stampe.client.model.PaymentNotice;
-import it.govpay.stampe.client.model.PaymentNoticeOption;
 import it.govpay.stampe.client.model.ThresholdPayment;
 import it.govpay.stampe.client.model.ThresholdType;
 
@@ -141,34 +140,60 @@ public class AvvisoPdfPayloadMapper {
     }
 
     /**
-     * Avviso con più {@code OpzionePagamento} alternative della stessa posizione debitoria
-     * ({@code PaymentNotice.options}, un elemento per opzione). Creditore, debitore, oggetto
-     * del pagamento, logo e bollettino postale vengono dalla prima pendenza della prima
-     * opzione. Ogni opzione produce {@code full} (una pendenza pagabile) o {@code instalments}
-     * (più di una).
+     * Avviso con la rata unica e il piano rateale dello stesso debito
+     * ({@code PaymentNotice.full} e {@code PaymentNotice.instalments}, sulla stessa pagina
+     * principale). Creditore, debitore, oggetto del pagamento, logo e bollettino postale
+     * vengono dalla pendenza della rata unica.
      *
-     * <p>{@code postal} e' {@code true} solo se TUTTE le pendenze di TUTTE le opzioni hanno un
-     * IBAN postale.</p>
+     * <p>{@code postal} e' {@code true} solo se TUTTE le pendenze hanno un IBAN postale.</p>
      *
-     * @param opzioni le pendenze pagabili di ciascuna opzione (una lista non vuota per
-     *     opzione, già filtrata e ordinata dal chiamante), almeno due opzioni
+     * @param opzioni le due opzioni pagabili, nell'ordine in cui arrivano, come verificato da
+     *     {@link #sonoUnicaEPianoRateale}; le rate sono già filtrate e ordinate dal chiamante
      */
-    public PaymentNotice toPaymentNoticeOpzioni(List<List<Pendenza>> opzioni,
+    public PaymentNotice toPaymentNoticeUnicaERate(List<List<Pendenza>> opzioni,
             PersonalizzazioneAvviso personalizzazione) {
-        if (opzioni == null || opzioni.size() < 2) {
-            throw new IllegalArgumentException("almeno due opzioni richieste per l'avviso con opzioni alternative");
+        if (opzioni == null || !sonoUnicaEPianoRateale(opzioni)) {
+            throw new IllegalArgumentException("richiesti una rata unica e un piano rateale con almeno due rate");
         }
-        Pendenza prima = opzioni.get(0).get(0);
-        DominioEntity dominio = dominioDi(prima);
-        PaymentNotice notice = intestazione(prima, dominio, descrizioneDi(prima));
-        notice.setPostal(opzioni.stream().flatMap(List::stream).allMatch(p -> ibanPostale(p) != null));
-        List<PaymentNoticeOption> options = new ArrayList<>(opzioni.size());
-        for (List<Pendenza> pendenzeOpzione : opzioni) {
-            options.add(toOption(pendenzeOpzione));
+        Pendenza unica = opzioneDiTipologia(opzioni, TipologiaOpzionePagamento.SOLUZIONE_UNICA).get(0);
+        List<Pendenza> rate = opzioneDiTipologia(opzioni, TipologiaOpzionePagamento.PIANO_RATEALE);
+        DominioEntity dominio = dominioDi(unica);
+        PaymentNotice notice = intestazione(unica, dominio, descrizioneDi(unica));
+        notice.setPostal(ibanPostale(unica) != null && rate.stream().allMatch(r -> ibanPostale(r) != null));
+        notice.setFull(mapFullAmount(unica, dominio, ibanPostale(unica)));
+        List<Instalment> instalments = new ArrayList<>(rate.size());
+        for (Pendenza rata : rate) {
+            instalments.add(mapInstalment(rata, dominioDi(rata), ibanPostale(rata)));
         }
-        notice.setOptions(options);
+        notice.setInstalments(instalments);
         personalizza(notice, personalizzazione);
         return notice;
+    }
+
+    /**
+     * {@code true} se le opzioni sono esattamente due: una {@code SOLUZIONE_UNICA} con una
+     * pendenza e un {@code PIANO_RATEALE} con almeno due pendenze — condizione per usare
+     * {@link #toPaymentNoticeUnicaERate}.
+     */
+    public static boolean sonoUnicaEPianoRateale(List<List<Pendenza>> opzioni) {
+        if (opzioni.size() != 2) {
+            return false;
+        }
+        List<Pendenza> unica = opzioneDiTipologia(opzioni, TipologiaOpzionePagamento.SOLUZIONE_UNICA);
+        List<Pendenza> piano = opzioneDiTipologia(opzioni, TipologiaOpzionePagamento.PIANO_RATEALE);
+        return unica != null && unica.size() == 1 && piano != null && piano.size() >= 2;
+    }
+
+    /** {@code true} se le pendenze appartengono a un'opzione {@code PIANO_RATEALE}. */
+    public static boolean sonoRatePianoRateale(List<Pendenza> pendenze) {
+        return pendenze.get(0).getOpzionePagamento().getTipologia() == TipologiaOpzionePagamento.PIANO_RATEALE;
+    }
+
+    private static List<Pendenza> opzioneDiTipologia(List<List<Pendenza>> opzioni, TipologiaOpzionePagamento tipologia) {
+        return opzioni.stream()
+                .filter(o -> o.get(0).getOpzionePagamento().getTipologia() == tipologia)
+                .findFirst()
+                .orElse(null);
     }
 
     /**
@@ -204,7 +229,7 @@ public class AvvisoPdfPayloadMapper {
     /**
      * {@code true} se le opzioni sono esattamente due, una pendenza ciascuna, una
      * {@code SOLUZIONE_UNICA_ENTRO} e una {@code SOLUZIONE_UNICA_OLTRE} — condizione per usare
-     * {@link #toPaymentNoticeSoglie} invece di {@link #toPaymentNoticeOpzioni}.
+     * {@link #toPaymentNoticeSoglie}.
      */
     public static boolean sonoTutteSoglie(List<List<Pendenza>> opzioni) {
         if (opzioni.size() != 2 || opzioni.stream().anyMatch(o -> o.size() != 1)) {
@@ -219,7 +244,7 @@ public class AvvisoPdfPayloadMapper {
      * {@code true} se le opzioni sono esattamente due, una pendenza ciascuna, una
      * {@code SOLUZIONE_UNICA_RIDOTTO} e una {@code SOLUZIONE_UNICA_SCONTATO} — condizione per
      * usare {@link #toCdsViolation} e l'endpoint {@code POST /cds_violation} di
-     * {@code govpay-stampe}, invece di {@link #toPaymentNoticeOpzioni}.
+     * {@code govpay-stampe}.
      */
     public static boolean sonoRidottoEScontato(List<List<Pendenza>> opzioni) {
         if (opzioni.size() != 2 || opzioni.stream().anyMatch(o -> o.size() != 1)) {
@@ -264,31 +289,6 @@ public class AvvisoPdfPayloadMapper {
                 mapFullAmount(scontato, dominioDi(scontato), postal ? ibanPostale(scontato) : null));
         violazione.setSecondLanguage(secondaLingua(personalizzazione, null));
         return violazione;
-    }
-
-    /**
-     * Stessa logica full/instalments/reduced_payments di {@link #toPaymentNotice}, per
-     * un'opzione.
-     */
-    private PaymentNoticeOption toOption(List<Pendenza> pendenzeOpzione) {
-        PaymentNoticeOption option = new PaymentNoticeOption();
-        if (pendenzeOpzione.size() == 1) {
-            Pendenza unica = pendenzeOpzione.get(0);
-            DominioEntity dominio = dominioDi(unica);
-            IbanAccreditoEntity postale = ibanPostale(unica);
-            if (isSogliaTemporale(unica)) {
-                option.setReducedPayments(List.of(mapReducedPayment(unica, dominio, postale)));
-            } else {
-                option.setFull(mapFullAmount(unica, dominio, postale));
-            }
-            return option;
-        }
-        List<Instalment> instalments = new ArrayList<>(pendenzeOpzione.size());
-        for (Pendenza rata : pendenzeOpzione) {
-            instalments.add(mapInstalment(rata, dominioDi(rata), ibanPostale(rata)));
-        }
-        option.setInstalments(instalments);
-        return option;
     }
 
     /**
@@ -347,7 +347,7 @@ public class AvvisoPdfPayloadMapper {
      * AvvisoPagamentoUtils.fromVersamento()}): la causale della pendenza stessa se presente,
      * altrimenti la descrizione della posizione debitoria — stesso fallback di
      * {@code PendenzaV2Mapper#risolviDescrizioneAvviso}. Non usato per gli avvisi cumulativi
-     * ({@link #toPaymentNoticeRate}/{@link #toPaymentNoticeOpzioni}/{@link #toPaymentNoticeSoglie}),
+     * ({@link #toPaymentNoticeRate}/{@link #toPaymentNoticeUnicaERate}/{@link #toPaymentNoticeSoglie}),
      * che restano sempre su {@link #descrizioneDi} (equivalente di {@code GET /documenti/.../avvisi},
      * {@code fromDocumento()}: un avviso che copre più pendenze non ha un'unica causale da mostrare).
      */
