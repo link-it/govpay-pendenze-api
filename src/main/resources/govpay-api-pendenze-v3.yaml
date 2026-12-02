@@ -843,11 +843,12 @@ paths:
         con almeno una rata ancora pagabile: se ne resta esattamente una,
         l'avviso è quello della sua rata unica o, se ha più rate, quello
         cumulativo delle sue rate (stesso criterio di
-        `POST /pendenze/{idA2A}/{idPendenza}/stampa`); se ne restano più
-        di una (opzioni alternative, es. "paga tutto" o "paga a rate"
-        sullo stesso debito), l'avviso è un unico PDF con una pagina (o
-        più pagine, se l'opzione ha più rate) per ciascuna opzione, mai
-        condivisa fra due opzioni diverse. L'avviso è quello di un solo
+        `POST /pendenze/{idA2A}/{idPendenza}/stampa`); se ne restano due,
+        una rata unica e un piano rateale con almeno due rate, l'avviso
+        riporta insieme la rata unica e le rate; ridotto e scontato
+        (Codice della Strada) ed entro e oltre hanno il proprio avviso;
+        ogni altra combinazione con più opzioni pagabili è rifiutata
+        (422). L'avviso è quello di un solo
         debitore: se la posizione ha più di un debitore, `idDebitore` è
         obbligatorio (400 in sua assenza), perché ogni debitore ha i
         propri numeri avviso. Le opzioni di personalizzazione
