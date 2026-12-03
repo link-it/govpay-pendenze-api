@@ -95,9 +95,8 @@ import it.govpay.pendenze.identificativo.IdentificatorePosizioneDebitoria;
 import it.govpay.pendenze.model.DettaglioContabile;
 import it.govpay.pendenze.model.StatoVocePendenza;
 import it.govpay.pendenze.model.TipoRiferimentoVocePendenza;
-import it.govpay.pendenze.security.UtenzaEntity;
-import it.govpay.pendenze.security.UtenzaRepository;
-import it.govpay.pendenze.security.UtenzaTipoVersamentoRepository;
+import it.govpay.pendenze.security.AutorizzazioneAmbiti;
+import it.govpay.pendenze.security.NaturaOperazione;
 import it.govpay.pendenze.web.AnagraficaNonTrovataException;
 
 /**
@@ -131,8 +130,7 @@ public class PosizioneDebitoriaMapper {
     private final TipoTributoRepository tipoTributoRepository;
     private final TributoRepository tributoRepository;
     private final IbanAccreditoRepository ibanAccreditoRepository;
-    private final UtenzaRepository utenzaRepository;
-    private final UtenzaTipoVersamentoRepository utenzaTipoVersamentoRepository;
+    private final AutorizzazioneAmbiti autorizzazioneAmbiti;
     private final Clock clock;
     private final ObjectMapper objectMapper;
     private final jakarta.validation.Validator validator;
@@ -142,7 +140,7 @@ public class PosizioneDebitoriaMapper {
             UnitaOperativaResolver unitaOperativaResolver,
             TipoVersamentoDominioRepository tipoVersamentoDominioRepository, TipoTributoRepository tipoTributoRepository,
             TributoRepository tributoRepository, IbanAccreditoRepository ibanAccreditoRepository,
-            UtenzaRepository utenzaRepository, UtenzaTipoVersamentoRepository utenzaTipoVersamentoRepository,
+            AutorizzazioneAmbiti autorizzazioneAmbiti,
             Clock clock, ObjectMapper objectMapper, jakarta.validation.Validator validator) {
         this.applicazioneRepository = applicazioneRepository;
         this.dominioRepository = dominioRepository;
@@ -152,8 +150,7 @@ public class PosizioneDebitoriaMapper {
         this.tipoTributoRepository = tipoTributoRepository;
         this.tributoRepository = tributoRepository;
         this.ibanAccreditoRepository = ibanAccreditoRepository;
-        this.utenzaRepository = utenzaRepository;
-        this.utenzaTipoVersamentoRepository = utenzaTipoVersamentoRepository;
+        this.autorizzazioneAmbiti = autorizzazioneAmbiti;
         this.clock = clock;
         this.objectMapper = objectMapper;
         this.validator = validator;
@@ -357,35 +354,15 @@ public class PosizioneDebitoriaMapper {
     }
 
     /**
-     * Rifiuta un tipo pendenza che il CHIAMANTE non e' autorizzato a usare, anche se e'
-     * censito/abilitato per il dominio — v2 applica lo stesso controllo in
-     * {@code VersamentoUtils.setTipoVersamento}, {@code VER_022}: {@code !applicazione.isTrusted()
-     * && !AuthorizationManager.isTipoVersamentoAuthorized(applicazione.getUtenza(),
-     * codTipoVersamento)}. Un'applicazione {@code trusted} e' sempre autorizzata a
-     * qualunque tipo pendenza censito (nessun controllo aggiuntivo); una non-trusted deve
-     * avere {@code utenze.autorizzazione_tipi_vers_star} oppure una riga esplicita in
-     * {@code utenze_tipo_vers} per quel tipo versamento.
+     * Autorizzazione sul tipo pendenza indicato dalla richiesta, in creazione o aggiornamento.
      *
-     * @throws ValidazioneNonSuperataException se l'applicazione non e' trusted e non e'
-     *                                          autorizzata al tipo versamento risolto
+     * @throws it.govpay.pendenze.web.AccessoNegatoException se l'applicazione non e' autorizzata
      */
     private void verificaAutorizzazioneTipoVersamento(ApplicazioneEntity applicazione,
             TipoVersamentoDominioEntity tipoVersamentoDominio) {
-        if (Boolean.TRUE.equals(applicazione.getTrusted())) {
-            return;
-        }
-        UtenzaEntity utenza = utenzaRepository.findById(applicazione.getIdUtenza())
-                .orElseThrow(() -> new IllegalStateException("applicazione [id:" + applicazione.getId()
-                        + "] non ha un'utenza valida (idUtenza [" + applicazione.getIdUtenza() + "])"));
-        if (Boolean.TRUE.equals(utenza.getAutorizzazioneTipiVersStar())) {
-            return;
-        }
-        Long idTipoVersamento = tipoVersamentoDominio.getTipoVersamento().getId();
-        if (!utenzaTipoVersamentoRepository.existsByIdUtenzaAndIdTipoVersamento(utenza.getId(), idTipoVersamento)) {
-            throw new ValidazioneNonSuperataException("l'applicazione [" + applicazione.getCodApplicazione()
-                    + "] non e' autorizzata alla gestione del tipo pendenza ["
-                    + tipoVersamentoDominio.getTipoVersamento().getCodTipoVersamento() + "]");
-        }
+        autorizzazioneAmbiti.verificaTipiPendenza(applicazione,
+                List.of(tipoVersamentoDominio.getTipoVersamento().getId()),
+                NaturaOperazione.CREAZIONE_O_AGGIORNAMENTO_DATI);
     }
 
     /**
@@ -424,6 +401,7 @@ public class PosizioneDebitoriaMapper {
         Long idApplicazione = applicazione.getId();
         Long idDominio = risolviIdDominioAbilitato(dto.getIdDominio());
         Long idUnitaOperativa = unitaOperativaResolver.risolviPerCreazione(idDominio, dto.getIdUnitaOperativa());
+        autorizzazioneAmbiti.verificaDominioEUnitaOperativa(applicazione, idDominio, idUnitaOperativa);
 
         it.govpay.pendenze.entity.PosizioneDebitoria posizione = new it.govpay.pendenze.entity.PosizioneDebitoria();
         posizione.setIdApplicazione(idApplicazione);

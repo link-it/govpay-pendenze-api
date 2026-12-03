@@ -164,7 +164,7 @@ class GetAvvisoControllerTest {
         utenza.setPrincipalOriginale(PRINCIPAL);
         utenza.setAbilitato(true);
         utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(PASSWORD));
         utenza = utenzaRepository.save(utenza);
 

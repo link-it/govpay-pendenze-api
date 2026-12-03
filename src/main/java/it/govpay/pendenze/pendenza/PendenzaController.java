@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
 import it.govpay.pendenze.api.model.NuovaPendenza;
 import it.govpay.pendenze.api.model.Pagination;
@@ -46,7 +47,9 @@ import it.govpay.pendenze.rendicontazione.RendicontazioneMapper;
 import it.govpay.pendenze.repository.RicevutaElenco;
 import it.govpay.pendenze.ricevuta.RicevutaMapper;
 import it.govpay.pendenze.ricevuta.RicevutaPdfPayloadMapper;
+import it.govpay.pendenze.security.AutorizzazioneAmbiti;
 import it.govpay.pendenze.security.AutorizzazioneApplicazione;
+import it.govpay.pendenze.security.NaturaOperazione;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.service.RicevutaRendicontazioneService;
 import it.govpay.pendenze.web.NotAcceptableMediaTypeException;
@@ -83,6 +86,7 @@ public class PendenzaController implements PendenzeApi {
     private final HttpServletRequest currentRequest;
     private final HttpServletResponse currentResponse;
     private final AutorizzazioneApplicazione autorizzazioneApplicazione;
+    private final AutorizzazioneAmbiti autorizzazioneAmbiti;
 
     public PendenzaController(PosizioneDebitoriaMapper mapper,
             AvvisoPdfPayloadMapper avvisoPdfPayloadMapper, StampeClient stampeClient,
@@ -92,7 +96,7 @@ public class PendenzaController implements PendenzeApi {
             RicevutaPdfPayloadMapper ricevutaPdfPayloadMapper,
             RendicontazioneMapper rendicontazioneMapper, ObjectMapper objectMapper,
             HttpServletRequest currentRequest, HttpServletResponse currentResponse,
-            AutorizzazioneApplicazione autorizzazioneApplicazione) {
+            AutorizzazioneApplicazione autorizzazioneApplicazione, AutorizzazioneAmbiti autorizzazioneAmbiti) {
         this.mapper = mapper;
         this.avvisoPdfPayloadMapper = avvisoPdfPayloadMapper;
         this.stampeClient = stampeClient;
@@ -106,6 +110,7 @@ public class PendenzaController implements PendenzeApi {
         this.currentRequest = currentRequest;
         this.currentResponse = currentResponse;
         this.autorizzazioneApplicazione = autorizzazioneApplicazione;
+        this.autorizzazioneAmbiti = autorizzazioneAmbiti;
     }
 
     /**
@@ -119,13 +124,18 @@ public class PendenzaController implements PendenzeApi {
     @Override
     @Transactional
     public ResponseEntity<Void> updatePendenza(String idA2A, String idPendenza, NuovaPendenza nuovaPendenza) {
-        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (nuovaPendenza == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
         var pendenza = posizioneDebitoriaService.trovaPendenzaPerIdentificativo(idA2A, idPendenza)
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza ["
                         + idPendenza + "] per idA2A [" + idA2A + "]"));
+        var posizione = pendenza.getOpzionePagamento().getPosizioneDebitoria();
+        autorizzazioneAmbiti.verificaDominioEUnitaOperativa(applicazione, posizione.getIdDominio(),
+                posizione.getIdUnitaOperativa());
+        autorizzazioneAmbiti.verificaPendenze(applicazione, List.of(pendenza),
+                NaturaOperazione.CREAZIONE_O_AGGIORNAMENTO_DATI);
         posizioneDebitoriaService.aggiornaPendenza(idA2A, idPendenza,
                 mapper.toAggiornamentoPendenza(idA2A, pendenza.getIdDominio(), nuovaPendenza));
         return ResponseEntity.ok().build();
