@@ -81,6 +81,22 @@ public class AclAuthorizer {
     }
 
     /**
+     * Come {@link #richiedeLettura()}, sull'utenza indicata anziche' su quella autenticata.
+     */
+    @Transactional(readOnly = true)
+    public void richiedeLettura(UtenzaEntity utenza) {
+        richiede(utenza, SERVIZIO_API_PENDENZE, Diritto.LETTURA);
+    }
+
+    /**
+     * Come {@link #richiedeScrittura()}, sull'utenza indicata anziche' su quella autenticata.
+     */
+    @Transactional(readOnly = true)
+    public void richiedeScrittura(UtenzaEntity utenza) {
+        richiede(utenza, SERVIZIO_API_PENDENZE, Diritto.SCRITTURA);
+    }
+
+    /**
      * Verifica che l'applicazione autenticata abbia il diritto di lettura su "Configurazione e
      * manutenzione" (endpoint di amministrazione, non l'aggregato pendenza); altrimenti lancia
      * {@link AccessoNegatoException} (403 problem+json).
@@ -101,7 +117,10 @@ public class AclAuthorizer {
     }
 
     private void richiede(String servizio, Diritto diritto) {
-        UtenzaEntity utenza = utenzaAutenticata();
+        richiede(utenzaAutenticata(), servizio, diritto);
+    }
+
+    private void richiede(UtenzaEntity utenza, String servizio, Diritto diritto) {
         boolean autorizzata = aclDellUtenza(utenza).stream()
                 .anyMatch(acl -> servizio.equals(acl.getServizio())
                         && contieneDiritto(acl.getDiritti(), diritto));

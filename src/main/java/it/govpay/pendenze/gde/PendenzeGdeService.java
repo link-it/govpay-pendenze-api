@@ -64,6 +64,7 @@ public class PendenzeGdeService extends AbstractGdeService {
         evento.setEsito(eventInfo.getEsito());
         evento.setDettaglioEsito(eventInfo.getDescrizioneEsito());
         evento.setIdDominio(eventInfo.getIdDominio());
+        evento.setIdA2A(eventInfo.getIdA2A());
         evento.setClusterId(eventInfo.getClusterId());
         evento.setTransactionId(eventInfo.getTransactionId());
         if (eventInfo.getStatusCodeRisposta() != null) {
