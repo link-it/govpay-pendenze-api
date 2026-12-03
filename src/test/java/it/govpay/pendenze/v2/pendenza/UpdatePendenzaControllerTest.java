@@ -125,8 +125,8 @@ class UpdatePendenzaControllerTest {
         utenza.setPrincipal(PRINCIPAL);
         utenza.setPrincipalOriginale(PRINCIPAL);
         utenza.setAbilitato(true);
-        utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneTipiVersStar(true);
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(PASSWORD));
         utenza = utenzaRepository.save(utenza);
 
@@ -253,6 +253,10 @@ class UpdatePendenzaControllerTest {
         ApplicazioneEntity applicazione = applicazioneRepository.findByCodApplicazione(PRINCIPAL).orElseThrow();
         applicazione.setTrusted(false);
         applicazioneRepository.save(applicazione);
+        UtenzaEntity utenza = utenzaRepository.findById(applicazione.getIdUtenza()).orElseThrow();
+        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneTipiVersStar(false);
+        utenzaRepository.save(utenza);
 
         mockMvc.perform(patch("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-403-1")
                 .contentType("application/json-patch+json")

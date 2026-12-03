@@ -128,6 +128,7 @@ public class PendenzaV2Controller implements PendenzeApi {
     private final AclAuthorizer aclAuthorizer;
     private final CurrentApplicazioneService currentApplicazioneService;
     private final AutorizzazioneApplicazione autorizzazioneApplicazione;
+    private final AutorizzazionePendenzaV2 autorizzazionePendenzaV2;
     private final ObjectMapper objectMapper;
     private final HttpServletRequest currentRequest;
     private final HttpServletResponse currentResponse;
@@ -145,7 +146,9 @@ public class PendenzaV2Controller implements PendenzeApi {
             AutorizzazioneApplicazione autorizzazioneApplicazione,
             ObjectMapper objectMapper, HttpServletRequest currentRequest, HttpServletResponse currentResponse,
             AvvisoPdfPayloadMapper avvisoPdfPayloadMapper, StampeClient stampeClient,
-            ExternalCallMetricsRecorder externalCallMetricsRecorder) {
+            ExternalCallMetricsRecorder externalCallMetricsRecorder,
+            AutorizzazionePendenzaV2 autorizzazionePendenzaV2) {
+        this.autorizzazionePendenzaV2 = autorizzazionePendenzaV2;
         this.posizioneDebitoriaService = posizioneDebitoriaService;
         this.pendenzaRepository = pendenzaRepository;
         this.posizioneDebitoriaRepository = posizioneDebitoriaRepository;
@@ -803,6 +806,8 @@ public class PendenzaV2Controller implements PendenzeApi {
         validaDataAvvisatura(dataAvvisatura);
 
         ApplicazioneEntity applicazione = nuovaPendenzaMapper.risolviApplicazione(idA2A);
+        autorizzazionePendenzaV2.verificaPut(applicazione, nuovaPendenza.getIdDominio(),
+                nuovaPendenza.getIdUnitaOperativa());
         Optional<Pendenza> esistente = pendenzaRepository
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(applicazione.getId(), idPendenza);
 
@@ -886,8 +891,7 @@ public class PendenzaV2Controller implements PendenzeApi {
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(applicazione.getId(), idPendenza)
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza [" + idPendenza
                         + "] per idA2A [" + idA2A + "]"));
-        nuovaPendenzaMapper.verificaAutorizzazioneDominioETipoVersamento(applicazione, pendenza.getIdDominio(),
-                pendenza.getIdTipoVersamento());
+        autorizzazionePendenzaV2.verificaPatch(applicazione, pendenza.getIdDominio(), pendenza.getIdTipoVersamento());
 
         for (PatchOp op : patchOp) {
             applicaPatch(idA2A, pendenza, op);
