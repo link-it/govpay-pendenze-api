@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
 import it.govpay.pendenze.api.model.DebitorePosizione;
 import it.govpay.pendenze.api.model.NuovaOpzionePagamentoDebitore;
@@ -47,7 +50,9 @@ import it.govpay.pendenze.entity.PosizioneDebitoria;
 import it.govpay.pendenze.exception.RisorsaNonTrovataException;
 import it.govpay.pendenze.exception.ValidazioneNonSuperataException;
 import it.govpay.pendenze.model.StatoPendenza;
+import it.govpay.pendenze.security.AutorizzazioneAmbiti;
 import it.govpay.pendenze.security.AutorizzazioneApplicazione;
+import it.govpay.pendenze.security.NaturaOperazione;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.web.NotAcceptableMediaTypeException;
 import it.govpay.pendenze.web.QueryParamUtils;
@@ -81,12 +86,13 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     private final HttpServletRequest currentRequest;
     private final HttpServletResponse currentResponse;
     private final AutorizzazioneApplicazione autorizzazioneApplicazione;
+    private final AutorizzazioneAmbiti autorizzazioneAmbiti;
 
     public PosizioneDebitoriaController(PosizioneDebitoriaMapper mapper,
             PosizioneDebitoriaService posizioneDebitoriaService, AvvisoPdfPayloadMapper avvisoPdfPayloadMapper,
             StampeClient stampeClient, ExternalCallMetricsRecorder externalCallMetricsRecorder,
             ObjectMapper objectMapper, HttpServletRequest currentRequest, HttpServletResponse currentResponse,
-            AutorizzazioneApplicazione autorizzazioneApplicazione) {
+            AutorizzazioneApplicazione autorizzazioneApplicazione, AutorizzazioneAmbiti autorizzazioneAmbiti) {
         this.mapper = mapper;
         this.posizioneDebitoriaService = posizioneDebitoriaService;
         this.avvisoPdfPayloadMapper = avvisoPdfPayloadMapper;
@@ -96,6 +102,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
         this.currentRequest = currentRequest;
         this.currentResponse = currentResponse;
         this.autorizzazioneApplicazione = autorizzazioneApplicazione;
+        this.autorizzazioneAmbiti = autorizzazioneAmbiti;
     }
 
     @Override
@@ -341,12 +348,15 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     @Transactional
     public ResponseEntity<Void> updatePosizioneDebitoria(String idA2A, String idPosizioneDebitoria,
             List<PatchOp> patchOp) {
-        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (patchOp == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
-        posizioneDebitoriaService.aggiorna(idA2A, idPosizioneDebitoria,
-                mapper.toAggiornamentoPosizione(patchOp));
+        var comando = mapper.toAggiornamentoPosizione(patchOp);
+        PosizioneDebitoria posizione = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria);
+        autorizzazioneAmbiti.verificaPendenze(applicazione, pendenze(posizione.getPdDebitoriInclusiRimossi().stream()
+                .flatMap(d -> d.getOpzioniPagamento().stream())), NaturaOperazione.CREAZIONE_O_AGGIORNAMENTO_DATI);
+        posizioneDebitoriaService.aggiorna(idA2A, idPosizioneDebitoria, comando);
         return ResponseEntity.ok().build();
     }
 
@@ -368,14 +378,14 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     @Transactional
     public ResponseEntity<List<OpzionePagamento>> addOpzionePagamento(String idA2A, String idPosizioneDebitoria,
             List<NuovaOpzionePagamentoDebitore> nuovaOpzionePagamentoDebitore) {
-        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (nuovaOpzionePagamentoDebitore == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        Long idDominio = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria).getIdDominio();
         List<it.govpay.pendenze.entity.OpzionePagamento> create = posizioneDebitoriaService
                 .aggiungiOpzionePagamento(idA2A, idPosizioneDebitoria,
-                        mapper.toOpzioniPerDebitore(idA2A, dominioPosizione(idA2A, idPosizioneDebitoria),
-                                nuovaOpzionePagamentoDebitore));
+                        mapper.toOpzioniPerDebitore(idA2A, idDominio, nuovaOpzionePagamentoDebitore));
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
                 .body(create.stream().map(mapper::toOpzionePagamentoDto).toList());
     }
@@ -388,13 +398,13 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     @Transactional
     public ResponseEntity<DebitorePosizione> addDebitore(String idA2A, String idPosizioneDebitoria,
             NuovoDebitorePosizione nuovoDebitorePosizione) {
-        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (nuovoDebitorePosizione == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        Long idDominio = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria).getIdDominio();
         it.govpay.pendenze.entity.PdDebitore creato = posizioneDebitoriaService.aggiungiDebitore(idA2A,
-                idPosizioneDebitoria, mapper.toDatiPdDebitore(idA2A, dominioPosizione(idA2A, idPosizioneDebitoria),
-                        nuovoDebitorePosizione));
+                idPosizioneDebitoria, mapper.toDatiPdDebitore(idA2A, idDominio, nuovoDebitorePosizione));
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
                 .body(mapper.toDebitorePosizioneDto(creato));
     }
@@ -404,12 +414,15 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     @Transactional
     public ResponseEntity<DebitorePosizione> updateDebitore(String idA2A, String idPosizioneDebitoria,
             String identificativoDebitore, List<PatchOp> patchOp) {
-        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (patchOp == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        var comando = mapper.toAggiornamentoDebitore(patchOp);
+        verificaDebitore(applicazione, idA2A, idPosizioneDebitoria, identificativoDebitore,
+                NaturaOperazione.CREAZIONE_O_AGGIORNAMENTO_DATI);
         it.govpay.pendenze.entity.PdDebitore aggiornato = posizioneDebitoriaService.aggiornaDebitore(idA2A,
-                idPosizioneDebitoria, identificativoDebitore, mapper.toAggiornamentoDebitore(patchOp));
+                idPosizioneDebitoria, identificativoDebitore, comando);
         return ResponseEntity.ok(mapper.toDebitorePosizioneDto(aggiornato));
     }
 
@@ -418,7 +431,9 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     @Transactional
     public ResponseEntity<Void> deleteDebitore(String idA2A, String idPosizioneDebitoria,
             String identificativoDebitore) {
-        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        verificaDebitore(applicazione, idA2A, idPosizioneDebitoria, identificativoDebitore,
+                NaturaOperazione.CAMBIO_DI_STATO);
         posizioneDebitoriaService.rimuoviDebitore(idA2A, idPosizioneDebitoria, identificativoDebitore);
         return ResponseEntity.noContent().build();
     }
@@ -435,13 +450,15 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     @Transactional
     public ResponseEntity<it.govpay.pendenze.api.model.Pendenza> addPendenza(String idA2A,
             String idPosizioneDebitoria, java.util.UUID idOpzionePagamento, NuovaPendenza nuovaPendenza) {
-        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (nuovaPendenza == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        PosizioneDebitoria posizione = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria);
+        opzione(posizione, idPosizioneDebitoria, idOpzionePagamento);
         it.govpay.pendenze.entity.Pendenza creata = posizioneDebitoriaService.aggiungiPendenza(idA2A,
                 idPosizioneDebitoria, idOpzionePagamento,
-                mapper.toPendenza(idA2A, dominioPosizione(idA2A, idPosizioneDebitoria), nuovaPendenza));
+                mapper.toPendenza(idA2A, posizione.getIdDominio(), nuovaPendenza));
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).body(mapper.toPendenzaDto(creata));
     }
 
@@ -462,8 +479,13 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     @Transactional
     public ResponseEntity<Void> updateOpzionePagamento(String idA2A, String idPosizioneDebitoria,
             java.util.UUID idOpzionePagamento, List<PatchOp> patchOp) {
-        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         PosizioneDebitoriaMapper.PatchOpzione modifica = mapper.toPatchOpzione(patchOp);
+        PosizioneDebitoria posizione = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria);
+        autorizzazioneAmbiti.verificaPendenze(applicazione,
+                pendenze(Stream.of(opzione(posizione, idPosizioneDebitoria, idOpzionePagamento))),
+                modifica.isTransizioneDiStato() ? NaturaOperazione.CAMBIO_DI_STATO
+                        : NaturaOperazione.CREAZIONE_O_AGGIORNAMENTO_DATI);
         if (!modifica.isTransizioneDiStato()) {
             posizioneDebitoriaService.aggiornaNotificaSend(idA2A, idPosizioneDebitoria, idOpzionePagamento,
                     modifica.sendAbilitato(), modifica.sendNav());
@@ -579,9 +601,46 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
                             + "risposta per sapere se ci sono altre pagine");
         }
     }
-    private Long dominioPosizione(String idA2A, String idPosizioneDebitoria) {
-        return posizioneDebitoriaService.trovaPerIdentificativo(idA2A, idPosizioneDebitoria)
+
+    /**
+     * Posizione dell'applicazione, con l'autorizzazione sul suo dominio e sulla sua unita'
+     * operativa gia' verificata.
+     */
+    private PosizioneDebitoria posizioneAutorizzata(ApplicazioneEntity applicazione, String idA2A,
+            String idPosizioneDebitoria) {
+        PosizioneDebitoria posizione = posizioneDebitoriaService.trovaPerIdentificativo(idA2A, idPosizioneDebitoria)
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna posizione debitoria con idPosizioneDebitoria ["
-                        + idPosizioneDebitoria + "] per idA2A [" + idA2A + "]")).getIdDominio();
+                        + idPosizioneDebitoria + "] per idA2A [" + idA2A + "]"));
+        autorizzazioneAmbiti.verificaDominioEUnitaOperativa(applicazione, posizione.getIdDominio(),
+                posizione.getIdUnitaOperativa());
+        return posizione;
+    }
+
+    /** Autorizzazione sulla posizione e sulle pendenze di un suo debitore non rimosso. */
+    private void verificaDebitore(ApplicazioneEntity applicazione, String idA2A, String idPosizioneDebitoria,
+            String identificativoDebitore, NaturaOperazione natura) {
+        PosizioneDebitoria posizione = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria);
+        var pdDebitore = posizione.getPdDebitori().stream()
+                .filter(d -> d.getDebitore().getIdentificativo().equals(identificativoDebitore))
+                .findFirst()
+                .orElseThrow(() -> new RisorsaNonTrovataException("nessun debitore [" + identificativoDebitore
+                        + "] nella posizione debitoria [" + idPosizioneDebitoria + "]"));
+        autorizzazioneAmbiti.verificaPendenze(applicazione, pendenze(pdDebitore.getOpzioniPagamento().stream()),
+                natura);
+    }
+
+    /** Opzione appartenente alla posizione, anche se di un debitore rimosso. */
+    private static it.govpay.pendenze.entity.OpzionePagamento opzione(PosizioneDebitoria posizione,
+            String idPosizioneDebitoria, UUID idOpzionePagamento) {
+        return posizione.getPdDebitoriInclusiRimossi().stream()
+                .flatMap(d -> d.getOpzioniPagamento().stream())
+                .filter(o -> o.getIdOpzionePagamento().equals(idOpzionePagamento))
+                .findFirst()
+                .orElseThrow(() -> new RisorsaNonTrovataException("nessuna opzione di pagamento ["
+                        + idOpzionePagamento + "] per idPosizioneDebitoria [" + idPosizioneDebitoria + "]"));
+    }
+
+    private static List<Pendenza> pendenze(Stream<it.govpay.pendenze.entity.OpzionePagamento> opzioni) {
+        return opzioni.flatMap(o -> o.getPendenze().stream()).toList();
     }
 }

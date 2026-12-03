@@ -219,9 +219,23 @@ class DelegaApplicazioniIntegrationTest {
                         .with(httpBasic(BATCH, PASSWORD))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(corpo("DOC-6")))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail").value(
                         org.hamcrest.Matchers.containsString("non e' autorizzata alla gestione del tipo pendenza")));
+    }
+
+    @Test
+    @DisplayName("nella v3 si applicano i limiti di dominio della destinataria, non quelli del batch")
+    void limitiDiDominioDellaDestinatariaNellaV3() throws Exception {
+        creaApplicazione("A2A-SENZA-DOMINIO", "RW", true, true, false, true);
+
+        mockMvc.perform(post("/posizioni-debitorie/{idA2A}", "A2A-SENZA-DOMINIO")
+                        .with(httpBasic(BATCH, PASSWORD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo("DOC-7")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value(
+                        org.hamcrest.Matchers.containsString("non e' autorizzata al dominio")));
     }
 
     @Test

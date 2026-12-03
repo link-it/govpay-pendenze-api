@@ -164,6 +164,8 @@ class PosizioneDebitoriaControllerTest {
     @BeforeEach
     void creaAnagrafiche() {
         UtenzaEntity utenza = creaUtenza(PRINCIPAL, PASSWORD);
+        utenza.setAutorizzazioneTipiVersStar(true);
+        utenza = utenzaRepository.save(utenza);
 
         ApplicazioneEntity applicazione = ApplicazioneEntity.builder()
                 .codApplicazione("A2A-TEST")
@@ -293,9 +295,11 @@ class PosizioneDebitoriaControllerTest {
         utenza.setAbilitato(true);
         // false di default (nessun'utenza di questa classe ha in realta' un'autorizzazione
         // "star" ai tipi versamento): le applicazioni "trusted" bypassano comunque il
-        // controllo, vedi PosizioneDebitoriaMapper#verificaAutorizzazioneTipoVersamento.
+        // controllo, vedi AutorizzazioneAmbiti#verificaTipiPendenza.
         utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        // Autorizzazione su tutti i domini: i rifiuti per dominio e unita' operativa sono
+        // verificati in AutorizzazioneAmbitiIntegrationTest.
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(password));
         utenza = utenzaRepository.save(utenza);
 
@@ -974,19 +978,12 @@ class PosizioneDebitoriaControllerTest {
     }
 
     /**
-     * Bug del lead, 2026-09-29: la risoluzione del tipo pendenza controllava solo che fosse
-     * censito per il dominio, non che il CHIAMANTE potesse usarlo — in v2 questo controllo era
-     * esplicito per le applicazioni non trusted ({@code VersamentoUtils.setTipoVersamento},
-     * {@code VER_022}: {@code !applicazione.isTrusted() &&
-     * !AuthorizationManager.isTipoVersamentoAuthorized(...)}). Qui l'applicazione e'
-     * esplicitamente {@code trusted(false)}, senza autorizzazione "star" ne' una riga
-     * esplicita in {@code utenze_tipo_vers}: deve essere rifiutata anche se "DIRITTI_SEGRETERIA"
-     * e' censito/abilitato per il dominio (a differenza dell'ACL/idA2A, qui il precedente
-     * legacy e' 422 — non usato da questa API — mappato su 400, stessa scelta gia' fatta per i
-     * controlli "abilitato" di tributo/IBAN/UO).
+     * Un'applicazione non {@code trusted}, senza autorizzazione "star" ne' una riga in
+     * {@code utenze_tipo_vers}, e' rifiutata anche se il tipo pendenza e' censito e abilitato
+     * per il dominio.
      */
     @Test
-    void rifiutaConBadRequestSeApplicazioneNonTrustedENonAutorizzataAlTipoPendenza() throws Exception {
+    void rifiutaConAccessoNegatoSeApplicazioneNonTrustedENonAutorizzataAlTipoPendenza() throws Exception {
         String principal = "A2A-NON-TRUSTED";
         String password = "non-trusted-password";
         UtenzaEntity utenzaNonTrusted = creaUtenza(principal, password);
@@ -1021,7 +1018,7 @@ class PosizioneDebitoriaControllerTest {
                         .with(comeApplicazione(principal, password))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden());
     }
 
     /**
