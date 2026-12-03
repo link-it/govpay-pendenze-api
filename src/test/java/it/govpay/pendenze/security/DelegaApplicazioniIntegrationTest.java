@@ -294,6 +294,7 @@ class DelegaApplicazioniIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail").value(
                         org.hamcrest.Matchers.containsString("non e' autorizzata al dominio")));
+        assertThat(posizioneDebitoriaRepository.count()).isZero();
     }
 
     @Test

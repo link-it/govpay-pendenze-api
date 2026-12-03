@@ -24,7 +24,6 @@ import it.govpay.common.entity.TipoContabilita;
 import it.govpay.common.entity.TipoTributoEntity;
 import it.govpay.common.entity.TipoVersamentoDominioEntity;
 import it.govpay.common.entity.TributoEntity;
-import it.govpay.common.entity.UnitaOperativaEntity;
 import it.govpay.common.repository.ApplicazioneRepository;
 import it.govpay.common.repository.DominioRepository;
 import it.govpay.common.repository.IbanAccreditoRepository;
@@ -51,11 +50,6 @@ import it.govpay.pendenze.entity.VocePendenza;
 import it.govpay.pendenze.exception.ValidazioneNonSuperataException;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
 import it.govpay.pendenze.repository.PosizioneDebitoriaRepository;
-import it.govpay.pendenze.security.UtenzaDominioEntity;
-import it.govpay.pendenze.security.UtenzaDominioRepository;
-import it.govpay.pendenze.security.UtenzaEntity;
-import it.govpay.pendenze.security.UtenzaRepository;
-import it.govpay.pendenze.security.UtenzaTipoVersamentoRepository;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.v2.api.model.Contabilita;
 import it.govpay.pendenze.v2.api.model.Metadata;
@@ -65,7 +59,6 @@ import it.govpay.pendenze.v2.api.model.NuovoDocumento;
 import it.govpay.pendenze.v2.api.model.Soggetto;
 import it.govpay.pendenze.v2.api.model.TipoSogliaVincoloPagamento;
 import it.govpay.pendenze.v2.api.model.VincoloPagamento;
-import it.govpay.pendenze.web.AccessoNegatoException;
 import it.govpay.pendenze.web.AnagraficaNonTrovataException;
 
 /**
@@ -114,9 +107,7 @@ public class NuovaPendenzaMapper {
     private final TipoTributoRepository tipoTributoRepository;
     private final TributoRepository tributoRepository;
     private final IbanAccreditoRepository ibanAccreditoRepository;
-    private final UtenzaRepository utenzaRepository;
-    private final UtenzaTipoVersamentoRepository utenzaTipoVersamentoRepository;
-    private final UtenzaDominioRepository utenzaDominioRepository;
+    private final AutorizzazionePendenzaV2 autorizzazione;
     private final PosizioneDebitoriaRepository posizioneDebitoriaRepository;
     private final PosizioneDebitoriaService posizioneDebitoriaService;
     private final Clock clock;
@@ -131,9 +122,7 @@ public class NuovaPendenzaMapper {
             UnitaOperativaRepository unitaOperativaRepository, UnitaOperativaResolver unitaOperativaResolver,
             TipoVersamentoDominioRepository tipoVersamentoDominioRepository,
             TipoTributoRepository tipoTributoRepository, TributoRepository tributoRepository,
-            IbanAccreditoRepository ibanAccreditoRepository, UtenzaRepository utenzaRepository,
-            UtenzaTipoVersamentoRepository utenzaTipoVersamentoRepository,
-            UtenzaDominioRepository utenzaDominioRepository,
+            IbanAccreditoRepository ibanAccreditoRepository, AutorizzazionePendenzaV2 autorizzazione,
             PosizioneDebitoriaRepository posizioneDebitoriaRepository,
             PosizioneDebitoriaService posizioneDebitoriaService, Clock clock) {
         this.applicazioneRepository = applicazioneRepository;
@@ -144,9 +133,7 @@ public class NuovaPendenzaMapper {
         this.tipoTributoRepository = tipoTributoRepository;
         this.tributoRepository = tributoRepository;
         this.ibanAccreditoRepository = ibanAccreditoRepository;
-        this.utenzaRepository = utenzaRepository;
-        this.utenzaTipoVersamentoRepository = utenzaTipoVersamentoRepository;
-        this.utenzaDominioRepository = utenzaDominioRepository;
+        this.autorizzazione = autorizzazione;
         this.posizioneDebitoriaRepository = posizioneDebitoriaRepository;
         this.posizioneDebitoriaService = posizioneDebitoriaService;
         this.clock = clock;
@@ -183,59 +170,6 @@ public class NuovaPendenzaMapper {
                     + "] non e' abilitato per il dominio [id:" + idDominio + "]");
         }
         return tvd;
-    }
-
-    /**
-     * Verifica dominio E tipo versamento insieme — replica {@code AuthorizationManager
-     * #isTipoVersamentoDominioAuthorized} del legacy ({@code PendenzeDAO#patch}, riga 591,
-     * stesso controllo anche su {@code createOrUpdate}/{@code leggiPendenza}): un'applicazione
-     * non "trusted" deve essere autorizzata SIA sul dominio SIA sul tipo versamento, altrimenti
-     * 403 ({@link AccessoNegatoException}, non 400 — il legacy lancia qui
-     * {@code NotAuthorizedException}). Unico punto usato da {@link #crea}/
-     * {@link #toAggiornamentoPendenza} (PUT) e da {@code PendenzaV2Controller#updatePendenza}
-     * (PATCH, chiamato direttamente su {@code idDominio}/{@code idTipoVersamento} della
-     * pendenza esistente, prima di qualunque operazione — stesso ordine del legacy).
-     * Un'applicazione "trusted" bypassa entrambi i controlli, stesso principio del legacy.
-     */
-    public void verificaAutorizzazioneDominioETipoVersamento(ApplicazioneEntity applicazione, Long idDominio,
-            Long idTipoVersamento) {
-        if (Boolean.TRUE.equals(applicazione.getTrusted())) {
-            return;
-        }
-        UtenzaEntity utenza = utenzaRepository.findById(applicazione.getIdUtenza())
-                .orElseThrow(() -> new IllegalStateException("applicazione [id:" + applicazione.getId()
-                        + "] non ha un'utenza valida (idUtenza [" + applicazione.getIdUtenza() + "])"));
-        if (!Boolean.TRUE.equals(utenza.getAutorizzazioneDominiStar()) && !autorizzataSulDominio(utenza, idDominio)) {
-            throw new AccessoNegatoException("l'applicazione [" + applicazione.getCodApplicazione()
-                    + "] non e' autorizzata al dominio [id:" + idDominio + "]");
-        }
-        if (!Boolean.TRUE.equals(utenza.getAutorizzazioneTipiVersStar())
-                && !utenzaTipoVersamentoRepository.existsByIdUtenzaAndIdTipoVersamento(utenza.getId(),
-                        idTipoVersamento)) {
-            throw new AccessoNegatoException("l'applicazione [" + applicazione.getCodApplicazione()
-                    + "] non e' autorizzata alla gestione del tipo pendenza [id:" + idTipoVersamento + "]");
-        }
-    }
-
-    /**
-     * Stessa risoluzione di {@code ProfiloMapper#risolviDomini}, duplicata deliberatamente
-     * (vedi Javadoc di classe): una riga di {@code utenze_domini} ha {@code idDominio} oppure
-     * {@code idUo} (mai entrambi) — quando e' una UO il dominio autorizzato e' quello del
-     * padre.
-     */
-    private boolean autorizzataSulDominio(UtenzaEntity utenza, Long idDominio) {
-        for (UtenzaDominioEntity riga : utenzaDominioRepository.findByIdUtenza(utenza.getId())) {
-            if (idDominio.equals(riga.getIdDominio())) {
-                return true;
-            }
-            if (riga.getIdUo() != null) {
-                Optional<UnitaOperativaEntity> uo = unitaOperativaRepository.findById(riga.getIdUo());
-                if (uo.isPresent() && idDominio.equals(uo.get().getDominio().getId())) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static String codificaIuvEffettiva(TipoVersamentoDominioEntity tvd) {
@@ -496,7 +430,7 @@ public class NuovaPendenzaMapper {
     private DatiPendenza toDatiPendenza(String idPendenza, NuovaPendenza dto, Long idDominio,
             ApplicazioneEntity applicazione) {
         TipoVersamentoDominioEntity tvd = risolviTipoVersamentoDominio(dto.getIdTipoPendenza(), idDominio);
-        verificaAutorizzazioneDominioETipoVersamento(applicazione, idDominio, tvd.getTipoVersamento().getId());
+        autorizzazione.verificaTipoPut(applicazione, tvd.getTipoVersamento().getId());
         List<DatiVocePendenza> voci = toDatiVoci(dto.getVoci(), idDominio);
         return new DatiPendenza(idPendenza, tvd.getId(), tvd.getTipoVersamento().getId(), codificaIuvEffettiva(tvd),
                 dto.getImporto(), dto.getNumeroAvviso(), null, aInizioGiorno(dto.getDataValidita()),
@@ -531,7 +465,7 @@ public class NuovaPendenzaMapper {
             throw new ValidazioneNonSuperataException("'voci' deve contenere almeno un elemento");
         }
         TipoVersamentoDominioEntity tvd = risolviTipoVersamentoDominio(dto.getIdTipoPendenza(), idDominio);
-        verificaAutorizzazioneDominioETipoVersamento(applicazione, idDominio, tvd.getTipoVersamento().getId());
+        autorizzazione.verificaTipoPut(applicazione, tvd.getTipoVersamento().getId());
         List<DatiVocePendenza> voci = toDatiVoci(dto.getVoci(), idDominio);
         return new AggiornamentoPendenza(idPendenza, tvd.getId(), tvd.getTipoVersamento().getId(),
                 codificaIuvEffettiva(tvd), dto.getImporto(), dto.getNumeroAvviso(),
