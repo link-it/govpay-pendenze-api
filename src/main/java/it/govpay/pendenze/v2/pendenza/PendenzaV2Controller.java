@@ -57,6 +57,7 @@ import it.govpay.pendenze.repository.PendenzaRepository;
 import it.govpay.pendenze.repository.PosizioneDebitoriaRepository;
 import it.govpay.pendenze.repository.RptRepository;
 import it.govpay.pendenze.security.AclAuthorizer;
+import it.govpay.pendenze.security.AutorizzazioneApplicazione;
 import it.govpay.pendenze.security.CurrentApplicazioneService;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.v2.api.model.Avviso;
@@ -126,6 +127,7 @@ public class PendenzaV2Controller implements PendenzeApi {
     private final RppMapper rppMapper;
     private final AclAuthorizer aclAuthorizer;
     private final CurrentApplicazioneService currentApplicazioneService;
+    private final AutorizzazioneApplicazione autorizzazioneApplicazione;
     private final ObjectMapper objectMapper;
     private final HttpServletRequest currentRequest;
     private final HttpServletResponse currentResponse;
@@ -140,6 +142,7 @@ public class PendenzaV2Controller implements PendenzeApi {
             AllegatoRepository allegatoRepository, PendenzaV2Mapper pendenzaV2Mapper,
             NuovaPendenzaMapper nuovaPendenzaMapper, RppMapper rppMapper,
             AclAuthorizer aclAuthorizer, CurrentApplicazioneService currentApplicazioneService,
+            AutorizzazioneApplicazione autorizzazioneApplicazione,
             ObjectMapper objectMapper, HttpServletRequest currentRequest, HttpServletResponse currentResponse,
             AvvisoPdfPayloadMapper avvisoPdfPayloadMapper, StampeClient stampeClient,
             ExternalCallMetricsRecorder externalCallMetricsRecorder) {
@@ -155,6 +158,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         this.rppMapper = rppMapper;
         this.aclAuthorizer = aclAuthorizer;
         this.currentApplicazioneService = currentApplicazioneService;
+        this.autorizzazioneApplicazione = autorizzazioneApplicazione;
         this.objectMapper = objectMapper;
         this.currentRequest = currentRequest;
         this.currentResponse = currentResponse;
@@ -384,8 +388,7 @@ public class PendenzaV2Controller implements PendenzeApi {
     @Override
     @Transactional(readOnly = true)
     public ResponseEntity<it.govpay.pendenze.v2.api.model.Pendenza> getPendenza(String idA2A, String idPendenza) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         Pendenza entity = posizioneDebitoriaService.trovaPendenzaPerIdentificativo(idA2A, idPendenza)
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza [" + idPendenza
                         + "] per idA2A [" + idA2A + "]"));
@@ -793,8 +796,7 @@ public class PendenzaV2Controller implements PendenzeApi {
     @Transactional
     public ResponseEntity<PendenzaCreata> addPendenza(String idA2A, String idPendenza, Boolean stampaAvviso,
             String dataAvvisatura, NuovaPendenza nuovaPendenza) {
-        aclAuthorizer.richiedeScrittura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (nuovaPendenza == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
@@ -874,8 +876,7 @@ public class PendenzaV2Controller implements PendenzeApi {
     @Override
     @Transactional
     public ResponseEntity<Void> updatePendenza(String idA2A, String idPendenza, List<PatchOp> patchOp) {
-        aclAuthorizer.richiedeScrittura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (patchOp == null || patchOp.isEmpty()) {
             throw new ValidazioneNonSuperataException("corpo della richiesta mancante o vuoto");
         }

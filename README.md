@@ -82,7 +82,8 @@ Questi path non hanno base path. La documentazione interattiva generata dai cont
 ### Autenticazione e autorizzazione
 
 - **Autenticazione**: HTTP Basic, verificata con [govpay-common-auth](https://github.com/link-it/govpay-common-auth) sulle utenze di GovPay (tabella `utenze`, password con hash SHA-512 crypt; in lettura anche MD5 crypt). L'utenza deve essere abilitata ed essere quella di un'applicazione (`applicazioni.id_utenza`).
-- **Applicazione**: l'`idA2A` nel path deve essere il codice dell'applicazione autenticata, altrimenti la risposta è `403`.
+- **Applicazione**: l'`idA2A` nel path deve essere il codice dell'applicazione autenticata, altrimenti la risposta è `403`, salvo la delega descritta sotto.
+- **Delega**: un'utenza elencata in `govpay.pendenze.delega.utenze` può operare, sulle operazioni con `idA2A` nel path, per conto dell'applicazione indicata. Cambia solo il confronto con `idA2A`: ACL, abilitazione dell'utenza e controlli su dominio e tipo pendenza si applicano all'applicazione indicata, che deve esistere (`404` altrimenti), e mai all'utenza delegata, né il suo flag `trusted`. Le operazioni senza `idA2A` nel path (ricerche e letture per avviso o IUV nella v2) restano riferite all'applicazione autenticata. L'header facoltativo `GOVPAY-ON-BEHALF-OF` indica l'operatore che ha richiesto l'operazione: serve solo alla tracciabilità, non conferisce autorizzazioni, ed è registrato come utente, nel giornale degli eventi e nel log delle richieste HTTP, solo se a inviarlo è un'utenza delegata. Nell'evento restano distinti il principal autenticato, l'`idA2A` del path e l'utente; nel log compaiono come `principal=`, `idA2A=` e `utente=`.
 - **ACL** (tabella `acl`, dirette sull'utenza o tramite i ruoli in `utenze.ruoli`): servizio `API Pendenze` con diritto `R` per le letture e `W` per le scritture; servizio `Configurazione e manutenzione` per gli endpoint `/admin/logging`.
 - **Domini e tipi pendenza**: nel caricamento di una pendenza con l'API v2, un'applicazione non `trusted` deve essere autorizzata sul dominio e sul tipo pendenza (`utenze_domini`, `utenze_tipo_vers`, o i flag "tutti" dell'utenza).
 
@@ -171,6 +172,12 @@ Proprietà di [govpay-common-auth](https://github.com/link-it/govpay-common-auth
 | `govpay.auth.public-chain.permit-all-paths[3].methods[0]` | `GET` | Metodo ammesso senza autenticazione |
 | `govpay.auth.public-chain.permit-all-paths[4].path` | `/actuator/health` | Stato del servizio |
 | `govpay.auth.public-chain.permit-all-paths[4].methods[0]` | `GET` | Metodo ammesso senza autenticazione |
+
+Delega a operare per conto di altre applicazioni:
+
+| Proprietà | Default | Descrizione |
+|-----------|---------|-------------|
+| `govpay.pendenze.delega.utenze[N]` | vuoto | Principal dell'utenza autenticata autorizzata a operare per conto di altre applicazioni (per esempio `govpay.pendenze.delega.utenze[0]=tracciati-batch`). Corrispondenza esatta, senza caratteri jolly; non è il codice applicazione né un `idA2A`. Con l'elenco vuoto nessuna delega è attiva |
 
 La libreria supporta altri metodi (LDAP, SSL, header, API key, OAuth2...), attivabili con `govpay.auth.<metodo>.enabled=true`: il servizio è pensato per il solo BASIC tra applicazioni e gli altri metodi non sono configurati né verificati.
 
