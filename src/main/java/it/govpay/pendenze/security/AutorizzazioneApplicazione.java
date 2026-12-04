@@ -7,6 +7,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import it.govpay.pendenze.web.CodiceEsito;
 import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.repository.ApplicazioneRepository;
 import it.govpay.pendenze.web.AccessoNegatoException;
@@ -65,7 +66,7 @@ public class AutorizzazioneApplicazione {
                         + "] non ha un'utenza valida"));
         if (effettiva != corrente && !Boolean.TRUE.equals(utenza.getAbilitato())) {
             throw new AccessoNegatoException("l'applicazione [" + effettiva.getCodApplicazione()
-                    + "] indicata da idA2A non e' abilitata");
+                    + "] indicata da idA2A non e' abilitata", CodiceEsito.APP_001);
         }
         verificaDiritto.accept(utenza);
         return effettiva;
@@ -81,7 +82,7 @@ public class AutorizzazioneApplicazione {
         }
         return applicazioneRepository.findByCodApplicazione(idA2A)
                 .orElseThrow(() -> new AnagraficaNonTrovataException(
-                        "nessuna applicazione con idA2A [" + idA2A + "]"));
+                        "nessuna applicazione con idA2A [" + idA2A + "]", CodiceEsito.APP_000));
     }
 
     private static String principalCorrente() {

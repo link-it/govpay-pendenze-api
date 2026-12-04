@@ -64,6 +64,8 @@ Le operazioni e il modello dei dati sono quelli della libreria [govpay-common-pe
 
 `GET /allegati/{id}` (`getAllegatoPendenza`) è nella specifica v2 ma non è implementato: risponde `501 Not Implemented`.
 
+Quando un rifiuto corrisponde a un codice di esito di GovPay, la risposta di errore della v2 contiene, oltre ai campi di RFC 7807, `codice` (per esempio `VER_022`), `categoria` e `descrizione`. La risposta di `PUT /pendenze/{idA2A}/{idPendenza}` contiene i dati dell'avviso (`stato`, `importo`, `dataValidita`, `dataScadenza`, `descrizione`, `tassonomiaAvviso`, `qrcode`, `barcode`) e, se il documento è nella richiesta, `numeroDocumento`.
+
 Una voce di tipo bollo (`tipoBollo`, `hashDocumento`, `provinciaResidenza`) va caricata con `tipoContabilita` e `codiceContabilita`, che ne formano la tassonomia: senza, la richiesta è rifiutata con `400`.
 
 ### Amministrazione

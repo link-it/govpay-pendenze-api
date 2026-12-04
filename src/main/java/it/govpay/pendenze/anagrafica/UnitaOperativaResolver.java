@@ -2,6 +2,8 @@ package it.govpay.pendenze.anagrafica;
 
 import org.springframework.stereotype.Component;
 
+import it.govpay.pendenze.web.RichiestaNonValidaException;
+import it.govpay.pendenze.web.CodiceEsito;
 import it.govpay.common.entity.UnitaOperativaEntity;
 import it.govpay.common.repository.UnitaOperativaRepository;
 import it.govpay.pendenze.exception.ValidazioneNonSuperataException;
@@ -50,10 +52,10 @@ public class UnitaOperativaResolver {
         UnitaOperativaEntity unitaOperativa = unitaOperativaRepository
                 .findByCodUoAndDominioId(idUnitaOperativa, idDominio)
                 .orElseThrow(() -> new AnagraficaNonTrovataException("nessuna unita' operativa con idUnitaOperativa ["
-                        + idUnitaOperativa + "] per il dominio [id:" + idDominio + "]"));
+                        + idUnitaOperativa + "] per il dominio [id:" + idDominio + "]", CodiceEsito.UOP_000));
         if (Boolean.FALSE.equals(unitaOperativa.getAbilitato())) {
-            throw new ValidazioneNonSuperataException("l'unita' operativa [" + idUnitaOperativa
-                    + "] per il dominio [id:" + idDominio + "] non e' abilitata");
+            throw new RichiestaNonValidaException("l'unita' operativa [" + idUnitaOperativa
+                    + "] per il dominio [id:" + idDominio + "] non e' abilitata", CodiceEsito.UOP_001);
         }
         return unitaOperativa.getId();
     }

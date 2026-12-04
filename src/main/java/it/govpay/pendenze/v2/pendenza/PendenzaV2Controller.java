@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import it.govpay.pendenze.web.RisorsaAssenteException;
+import it.govpay.pendenze.web.CodiceEsito;
 import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.entity.DominioEntity;
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
@@ -828,6 +830,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         salvaAllegati(pendenzaFinale, nuovaPendenza.getAllegati(), !creata);
 
         PendenzaCreata risposta = new PendenzaCreata(nuovaPendenza.getIdDominio(), pendenzaFinale.getNumeroAvviso());
+        aggiungiDatiAvviso(risposta, pendenzaFinale, nuovaPendenza);
         // UUID: deliberatamente sempre null (decisione di progetto) -- popolato solo da
         // flussi di pagamento online/sessione (portale/app), mai da una creazione/
         // aggiornamento da gestionale via addPendenza.
@@ -878,6 +881,22 @@ public class PendenzaV2Controller implements PendenzeApi {
      * {@code ATTIVATA} — il legacy non ha mai avuto questo controllo, non avendo il concetto
      * di opzione): nessuna di queste viene scavalcata, per lo stesso motivo.</p>
      */
+    /** Dati dell'avviso della pendenza salvata; il numero documento solo se il documento e' nella richiesta. */
+    private void aggiungiDatiAvviso(PendenzaCreata risposta, Pendenza pendenza, NuovaPendenza richiesta) {
+        Avviso avviso = pendenzaV2Mapper.toAvvisoDto(pendenza);
+        risposta.setStato(avviso.getStato());
+        risposta.setImporto(avviso.getImporto());
+        risposta.setDataValidita(avviso.getDataValidita());
+        risposta.setDataScadenza(avviso.getDataScadenza());
+        risposta.setDescrizione(avviso.getDescrizione());
+        risposta.setTassonomiaAvviso(avviso.getTassonomiaAvviso());
+        risposta.setQrcode(avviso.getQrcode());
+        risposta.setBarcode(avviso.getBarcode());
+        if (richiesta.getDocumento() != null) {
+            risposta.setNumeroDocumento(pendenza.getOpzionePagamento().getPosizioneDebitoria().getCodDocumento());
+        }
+    }
+
     @Override
     @Transactional
     public ResponseEntity<Void> updatePendenza(String idA2A, String idPendenza, List<PatchOp> patchOp) {
@@ -889,14 +908,20 @@ public class PendenzaV2Controller implements PendenzeApi {
         ApplicazioneEntity applicazione = nuovaPendenzaMapper.risolviApplicazione(idA2A);
         Pendenza pendenza = pendenzaRepository
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(applicazione.getId(), idPendenza)
-                .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza [" + idPendenza
-                        + "] per idA2A [" + idA2A + "]"));
+                .orElseThrow(() -> new RisorsaAssenteException("nessuna pendenza con idPendenza [" + idPendenza
+                        + "] per idA2A [" + idA2A + "]",
+                        richiedeAnnullamento(patchOp) ? CodiceEsito.VER_008 : null));
         autorizzazionePendenzaV2.verificaPatch(applicazione, pendenza.getIdDominio(), pendenza.getIdTipoVersamento());
 
         for (PatchOp op : patchOp) {
             applicaPatch(idA2A, pendenza, op);
         }
         return ResponseEntity.ok().build();
+    }
+
+    private boolean richiedeAnnullamento(List<PatchOp> patchOp) {
+        return patchOp.stream().anyMatch(op -> op != null && "/stato".equals(op.getPath())
+                && parseStatoPendenza(op.getValue()) == StatoPendenza.ANNULLATA);
     }
 
     private void applicaPatch(String idA2A, Pendenza pendenza, PatchOp op) {
