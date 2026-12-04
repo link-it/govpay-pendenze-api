@@ -123,6 +123,8 @@ paths:
           $ref: '#/components/responses/403NotAuthorized'
         '404':
           $ref: '#/components/responses/404NotFound'
+        '409':
+          $ref: '#/components/responses/409Conflict'
         '500':
           $ref: '#/components/responses/500ServiceUnavailable'  
     patch:
@@ -166,6 +168,8 @@ paths:
           $ref: '#/components/responses/403NotAuthorized'
         '404':
           $ref: '#/components/responses/404NotFound'
+        '409':
+          $ref: '#/components/responses/409Conflict'
         '500':
           $ref: '#/components/responses/500ServiceUnavailable'          
     get:
@@ -874,6 +878,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemaEsito'
+    409Conflict:
+      description: Conflict
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemaEsito'
     429TooManyRequests:
       description: Too many requests
       headers:
@@ -900,11 +910,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/FaultBean'
-          example:
-            categoria: INTERNO
-            codice: INTERNO
-            descrizione: Servizio non disponibile    
+            $ref: '#/components/schemas/ProblemaEsito'
   schemas:
     AllegatoPendenza:
       type: object
