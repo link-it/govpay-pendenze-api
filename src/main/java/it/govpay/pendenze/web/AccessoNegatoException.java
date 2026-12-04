@@ -1,5 +1,7 @@
 package it.govpay.pendenze.web;
 
+import java.util.Optional;
+
 /**
  * Sollevata quando le credenziali della richiesta sono valide ma il chiamante non ha il
  * permesso per l'operazione richiesta — a differenza di 401 (nessuna autenticazione o
@@ -18,11 +20,23 @@ package it.govpay.pendenze.web;
  * {@link it.govpay.pendenze.security.CurrentApplicazioneService#get}.</li>
  * </ul>
  */
-public class AccessoNegatoException extends RuntimeException {
+public class AccessoNegatoException extends RuntimeException implements ConCodiceEsito {
 
     private static final long serialVersionUID = 1L;
 
+    private CodiceEsito codiceEsito;
+
     public AccessoNegatoException(String messaggio) {
         super(messaggio);
+    }
+
+    public AccessoNegatoException(String messaggio, CodiceEsito codiceEsito) {
+        super(messaggio);
+        this.codiceEsito = codiceEsito;
+    }
+
+    @Override
+    public Optional<CodiceEsito> codiceEsito() {
+        return Optional.ofNullable(codiceEsito);
     }
 }

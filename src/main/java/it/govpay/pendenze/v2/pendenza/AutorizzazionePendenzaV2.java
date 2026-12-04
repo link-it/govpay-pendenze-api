@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.stereotype.Component;
 
+import it.govpay.pendenze.web.CodiceEsito;
 import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.entity.DominioEntity;
 import it.govpay.common.entity.UnitaOperativaEntity;
@@ -102,7 +103,8 @@ public class AutorizzazionePendenzaV2 {
                 && !utenzaTipoVersamentoRepository.existsByIdUtenzaAndIdTipoVersamento(utenza.getId(),
                         idTipoVersamento)) {
             throw new AccessoNegatoException("l'applicazione [" + applicazione.getCodApplicazione()
-                    + "] non e' autorizzata alla gestione del tipo pendenza [id:" + idTipoVersamento + "]");
+                    + "] non e' autorizzata alla gestione del tipo pendenza [id:" + idTipoVersamento + "]",
+                    CodiceEsito.VER_022);
         }
     }
 

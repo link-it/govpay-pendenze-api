@@ -325,6 +325,38 @@ class DelegaApplicazioniIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("la v2 indica APP_000 per un'applicazione inesistente e APP_001 per una disabilitata")
+    void codiciDellApplicazioneNellaV2() throws Exception {
+        creaApplicazione("A2A-SPENTA", "RW", false, true, false);
+
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", "A2A-INESISTENTE", "pend-v2-4")
+                        .with(httpBasic(BATCH, PASSWORD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoV2()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.codice").value("APP_000"));
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", "A2A-SPENTA", "pend-v2-4")
+                        .with(httpBasic(BATCH, PASSWORD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoV2()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codice").value("APP_001"));
+    }
+
+    @Test
+    @DisplayName("il batch riceve i dati dell'avviso nella risposta del PUT per conto della destinataria")
+    void datiDellAvvisoPerContoDellaDestinataria() throws Exception {
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", DESTINATARIA, "pend-v2-5")
+                        .with(httpBasic(BATCH, PASSWORD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoV2()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.stato").value("NON_ESEGUITA"))
+                .andExpect(jsonPath("$.qrcode").isNotEmpty())
+                .andExpect(jsonPath("$.barcode").exists());
+    }
+
     private GdeEventInfo eventoInviato() {
         ArgumentCaptor<GdeEventInfo> captor = ArgumentCaptor.forClass(GdeEventInfo.class);
         verify(pendenzeGdeService).inviaEventoAsync(captor.capture());

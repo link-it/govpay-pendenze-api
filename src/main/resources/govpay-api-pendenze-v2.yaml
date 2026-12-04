@@ -856,12 +856,24 @@ components:
     # Predefined error codes for this API
     400BadRequest:
       description: Bad Request
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemaEsito'
     401NotAuthenticated:
       description: Not Authenticated
     403NotAuthorized:
       description: Not Authorized
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemaEsito'
     404NotFound:
       description: Not Found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemaEsito'
     429TooManyRequests:
       description: Too many requests
       headers:
@@ -1618,6 +1630,35 @@ components:
           pattern: '(^[0-9]{18}$)'
           description: NAV dell'avviso notificato su SEND usato per l'attualizzazione delle spese di notifica al posto del numero avviso della pendenza
           example: '301000000000000123'
+    ProblemaEsito:
+      type: object
+      description: >-
+        Errore in formato RFC 7807. `codice`, `categoria` e `descrizione` sono presenti quando il rifiuto
+        corrisponde a un codice di esito di GovPay.
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+        codice:
+          type: string
+          description: Codice di esito
+          example: VER_022
+        categoria:
+          type: string
+          description: Categoria dell'errore
+          example: RICHIESTA
+        descrizione:
+          type: string
+          description: Descrizione della categoria di errore
+          example: Richiesta non valida
     PendenzaCreata:
       type: object
       required:
@@ -1638,7 +1679,39 @@ components:
         pdf:
           type: string
           format: base64
-          description: Stampa pdf dell'avviso    
+          description: Stampa pdf dell'avviso
+        stato:
+          $ref: "#/components/schemas/StatoAvviso"
+        importo:
+          type: number
+          format: double
+          description: Importo della pendenza associata all'avviso.
+          example: 10.01
+        dataValidita:
+          type: string
+          format: date
+          description: Data di validita dei dati dell'avviso, decorsa la quale l'importo può subire variazioni.
+          example: '2019-12-31'
+        dataScadenza:
+          type: string
+          format: date
+          description: Data di scadenza dell'avviso, decorsa la quale non è più pagabile.
+          example: '2020-12-31'
+        descrizione:
+          type: string
+          description: Descrizione da inserire nell'avviso di pagamento
+          example: 'Sanzione CdS n. abc00000'
+        tassonomiaAvviso:
+          $ref: '#/components/schemas/TassonomiaAvviso'
+        qrcode:
+          type: string
+          description: Testo da codificare nel qr-code dell'avviso
+        barcode:
+          type: string
+          description: Testo da codificare nel bar-code dell'avviso
+        numeroDocumento:
+          type: string
+          description: Identificativo del documento indicato nella richiesta
     PendenzaIndex:
       type: object
       allOf:
