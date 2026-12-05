@@ -398,22 +398,16 @@ public class NuovaPendenzaMapper {
     }
 
     /**
-     * Il debitore del documento a cui si riferisce la richiesta: l'unico, se il documento ne ha
-     * uno solo ({@code soggettoPagatore} resta ignorato, come in v2); con piu' debitori quello
-     * identificato da {@code soggettoPagatore.identificativo}.
+     * Il debitore del documento a cui si riferisce la richiesta: quello identificato da
+     * {@code soggettoPagatore.identificativo}, senza distinzione tra maiuscole e minuscole.
      */
     private PdDebitore debitoreDellaRichiesta(PosizioneDebitoria posizione, Soggetto soggettoPagatore) {
-        List<PdDebitore> debitori = posizione.getPdDebitori();
-        if (debitori.size() == 1) {
-            return debitori.get(0);
-        }
         String identificativo = soggettoPagatore == null ? null : soggettoPagatore.getIdentificativo();
-        return debitori.stream()
+        return posizione.getPdDebitori().stream()
                 .filter(d -> d.getDebitore().getIdentificativo().equalsIgnoreCase(identificativo))
                 .findFirst()
-                .orElseThrow(() -> new ValidazioneNonSuperataException("il documento ["
-                        + posizione.getCodDocumento() + "] ha piu' debitori e soggettoPagatore ["
-                        + identificativo + "] non e' uno di essi"));
+                .orElseThrow(() -> new ValidazioneNonSuperataException("soggettoPagatore [" + identificativo
+                        + "] non e' un debitore del documento [" + posizione.getCodDocumento() + "]"));
     }
 
     /**

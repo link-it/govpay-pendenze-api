@@ -2,6 +2,8 @@ package it.govpay.pendenze.v2.pendenza;
 
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import org.springframework.test.web.servlet.ResultActions;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.hamcrest.Matchers.blankOrNullString;
 import static org.hamcrest.Matchers.not;
@@ -1657,6 +1659,60 @@ class AddPendenzaControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(corpo))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("documento con un solo debitore: una rata con un soggettoPagatore diverso e' rifiutata (400) e la "
+            + "posizione resta invariata")
+    void rataConPagatoreDiversoSuDocumentoConUnSoloDebitoreRestituisce400() throws Exception {
+        putPendenza("pend-deb-1a", corpoConDocumentoEDescrizione("rata 1", 10.00, "voce-deb-1a", "DOC-DEB-1",
+                "descrizione originale", 1)).andExpect(status().isCreated());
+
+        putPendenza("pend-deb-1b", corpoConDocumentoEDescrizione("rata 2", 10.00, "voce-deb-1b", "DOC-DEB-1",
+                "descrizione rifiutata", 2).replace("RSSMRA80A01H501U", "BNCLRA85M41F205Z"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString(
+                        "soggettoPagatore [BNCLRA85M41F205Z] non e' un debitore del documento [DOC-DEB-1]")));
+
+        inTransazioneDiLettura(() -> {
+            PosizioneDebitoria posizione = posizioneDebitoriaRepository
+                    .findByIdApplicazioneAndIdDominioAndCodDocumento(idApplicazione, idDominio, "DOC-DEB-1")
+                    .orElseThrow();
+            org.junit.jupiter.api.Assertions.assertEquals("descrizione originale", posizione.getDescrizione());
+            org.junit.jupiter.api.Assertions.assertEquals(1, posizione.getPdDebitori().size());
+            org.junit.jupiter.api.Assertions.assertEquals(1, posizione.getOpzioniPagamento().get(0).getPendenze().size());
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("documento con un solo debitore: il soggettoPagatore si confronta senza distinzione tra maiuscole "
+            + "e minuscole")
+    void rataConPagatoreInMinuscoloSuDocumentoConUnSoloDebitoreRestituisce201() throws Exception {
+        putPendenza("pend-deb-2a", corpoConDocumento("rata 1", 10.00, "voce-deb-2a", "DOC-DEB-2", 1))
+                .andExpect(status().isCreated());
+
+        putPendenza("pend-deb-2b", corpoConDocumento("rata 2", 10.00, "voce-deb-2b", "DOC-DEB-2", 2)
+                .replace("RSSMRA80A01H501U", "rssmra80a01h501u")).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("documento con un solo debitore: una seconda soglia con un soggettoPagatore diverso e' rifiutata "
+            + "(400)")
+    void secondaSogliaConPagatoreDiversoSuDocumentoConUnSoloDebitoreRestituisce400() throws Exception {
+        putPendenza("pend-deb-3a", corpoConSoglia("ridotta", 70.00, "voce-deb-3a", "DOC-DEB-3", "ENTRO", 5))
+                .andExpect(status().isCreated());
+
+        putPendenza("pend-deb-3b", corpoConSoglia("intera", 100.00, "voce-deb-3b", "DOC-DEB-3", "OLTRE", 5)
+                .replace("RSSMRA80A01H501U", "BNCLRA85M41F205Z")).andExpect(status().isBadRequest());
+
+        inTransazioneDiLettura(() -> {
+            PosizioneDebitoria posizione = posizioneDebitoriaRepository
+                    .findByIdApplicazioneAndIdDominioAndCodDocumento(idApplicazione, idDominio, "DOC-DEB-3")
+                    .orElseThrow();
+            org.junit.jupiter.api.Assertions.assertEquals(1, posizione.getOpzioniPagamento().size());
+            return null;
+        });
     }
 
     // ── Documento con piu' debitori (creato dalla v3) ────────────────────────────────
