@@ -44,6 +44,7 @@ import com.sun.net.httpserver.HttpServer;
 import it.govpay.common.auth.GovpayPasswordEncoder;
 import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.entity.DominioEntity;
+import it.govpay.common.entity.IbanAccreditoEntity;
 import it.govpay.common.entity.TipoTributoEntity;
 import it.govpay.common.entity.TipoVersamentoDominioEntity;
 import it.govpay.common.entity.TipoVersamentoEntity;
@@ -51,11 +52,13 @@ import it.govpay.common.entity.TributoEntity;
 import it.govpay.common.entity.UnitaOperativaEntity;
 import it.govpay.common.repository.ApplicazioneRepository;
 import it.govpay.common.repository.DominioRepository;
+import it.govpay.common.repository.IbanAccreditoRepository;
 import it.govpay.common.repository.TipoTributoRepository;
 import it.govpay.common.repository.TipoVersamentoDominioRepository;
 import it.govpay.common.repository.TipoVersamentoRepository;
 import it.govpay.common.repository.TributoRepository;
 import it.govpay.common.repository.UnitaOperativaRepository;
+import it.govpay.pendenze.anagrafica.UnitaOperativaFixtures;
 import it.govpay.pendenze.entity.OpzionePagamento;
 import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.pendenze.entity.PosizioneDebitoria;
@@ -179,6 +182,9 @@ class AddPendenzaControllerTest {
     private AllegatoRepository allegatoRepository;
 
     @Autowired
+    private IbanAccreditoRepository ibanAccreditoRepository;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
 
     private Long idApplicazione;
@@ -207,8 +213,8 @@ class AddPendenzaControllerTest {
         utenza.setPrincipal(PRINCIPAL);
         utenza.setPrincipalOriginale(PRINCIPAL);
         utenza.setAbilitato(true);
-        utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneTipiVersStar(true);
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(PASSWORD));
         utenza = utenzaRepository.save(utenza);
 
@@ -236,6 +242,7 @@ class AddPendenzaControllerTest {
                 .auxDigit(1)
                 .build());
         idDominio = dominio.getId();
+        UnitaOperativaFixtures.salvaEc(unitaOperativaRepository, dominio);
 
         TipoVersamentoEntity tipoVersamento = new TipoVersamentoEntity();
         tipoVersamento.setCodTipoVersamento("DIRITTI_SEGRETERIA");
@@ -279,6 +286,7 @@ class AddPendenzaControllerTest {
         tipoVersamentoRepository.deleteAll();
         tributoRepository.deleteAll();
         tipoTributoRepository.deleteAll();
+        ibanAccreditoRepository.deleteAll();
         dominioRepository.deleteAll();
         applicazioneRepository.deleteAll();
         aclRepository.deleteAll();
@@ -1096,6 +1104,10 @@ class AddPendenzaControllerTest {
         ApplicazioneEntity applicazione = applicazioneRepository.findByCodApplicazione(PRINCIPAL).orElseThrow();
         applicazione.setTrusted(false);
         applicazioneRepository.save(applicazione);
+        UtenzaEntity utenza = utenzaRepository.findById(applicazione.getIdUtenza()).orElseThrow();
+        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneTipiVersStar(false);
+        utenzaRepository.save(utenza);
 
         mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-403-1")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -1200,6 +1212,269 @@ class AddPendenzaControllerTest {
                 """.formatted(ID_DOMINIO, causale, importo, identificativo, idVocePendenza, importo);
     }
 
+    // ── Codici di esito e dati dell'avviso ───────────────────────────────────
+
+    private ResultActions conCodice(ResultActions risposta, int status, String codice) throws Exception {
+        return risposta.andExpect(status().is(status))
+                .andExpect(jsonPath("$.codice").value(codice))
+                .andExpect(jsonPath("$.categoria").value("RICHIESTA"))
+                .andExpect(jsonPath("$.descrizione").value("Richiesta non valida"))
+                .andExpect(jsonPath("$.status").value(status))
+                .andExpect(jsonPath("$.detail").isNotEmpty());
+    }
+
+    private ResultActions patchStato(String idPendenza, String stato) throws Exception {
+        return mockMvc.perform(MockMvcRequestBuilders.patch("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, idPendenza)
+                .with(httpBasic(PRINCIPAL, PASSWORD))
+                .contentType("application/json-patch+json")
+                .content("[ { \"op\": \"REPLACE\", \"path\": \"/stato\", \"value\": \"" + stato + "\" } ]"));
+    }
+
+    private void segnaEseguita(String idPendenza) {
+        Pendenza pendenza = pendenzaRepository
+                .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(idApplicazione, idPendenza)
+                .orElseThrow();
+        pendenza.setStato(StatoPendenza.ESEGUITO);
+        pendenzaRepository.save(pendenza);
+    }
+
+    private void modificaDominio(java.util.function.Consumer<DominioEntity> modifica) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(
+                t -> modifica.accept(dominioRepository.findById(idDominio).orElseThrow()));
+    }
+
+    private void modificaTipoVersamento(boolean tipoAbilitato, boolean associazioneAbilitata) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(t -> {
+            TipoVersamentoDominioEntity associazione = tipoVersamentoDominioRepository.findAll().get(0);
+            associazione.getTipoVersamento().setAbilitato(tipoAbilitato);
+            associazione.setAbilitato(associazioneAbilitata);
+        });
+    }
+
+    private void salvaIban(String codIban, boolean abilitato) {
+        IbanAccreditoEntity iban = new IbanAccreditoEntity();
+        iban.setCodIban(codIban);
+        iban.setAbilitato(abilitato);
+        iban.setPostale(false);
+        iban.setDominio(dominioRepository.findById(idDominio).orElseThrow());
+        ibanAccreditoRepository.save(iban);
+    }
+
+    private String corpoConIban(String ibanAccredito, String ibanAppoggio) {
+        String iban = "\"ibanAccredito\": \"" + ibanAccredito + "\", "
+                + (ibanAppoggio == null ? "" : "\"ibanAppoggio\": \"" + ibanAppoggio + "\", ")
+                + "\"tipoContabilita\": \"ALTRO\", \"codiceContabilita\": \"X\"";
+        return corpoBase("iban", 16.00, "voce-iban").replace("\"codEntrata\": \"DIRITTI_SEGRETERIA\"", iban);
+    }
+
+    @Test
+    @DisplayName("PUT: dominio inesistente DOM_000, disabilitato DOM_001")
+    void codiciDelDominio() throws Exception {
+        conCodice(putPendenza("cod-dom", corpoBase("x", 16.00, "v").replace(ID_DOMINIO, "00000000099")),
+                404, "DOM_000");
+        modificaDominio(d -> d.setAbilitato(false));
+        conCodice(putPendenza("cod-dom", corpoBase("x", 16.00, "v")), 400, "DOM_001");
+    }
+
+    @Test
+    @DisplayName("PUT: unita' operativa inesistente UOP_000, disabilitata UOP_001")
+    void codiciDellUnitaOperativa() throws Exception {
+        conCodice(putPendenza("cod-uo", corpoConUnitaOperativa("x", 16.00, "v", "NESSUNA")), 404, "UOP_000");
+        salvaUnitaOperativa("UO-SPENTA");
+        UnitaOperativaEntity spenta = unitaOperativaRepository.findByCodUoAndDominioId("UO-SPENTA", idDominio)
+                .orElseThrow();
+        spenta.setAbilitato(false);
+        unitaOperativaRepository.save(spenta);
+        conCodice(putPendenza("cod-uo", corpoConUnitaOperativa("x", 16.00, "v", "UO-SPENTA")), 400, "UOP_001");
+    }
+
+    @Test
+    @DisplayName("PUT: tipo pendenza inesistente TVR_000, non associato al dominio TVD_000, disabilitato "
+            + "TVR_001 o TVD_001")
+    void codiciDelTipoPendenza() throws Exception {
+        conCodice(putPendenza("cod-tv", corpoBase("x", 16.00, "v")
+                .replace("\"idTipoPendenza\": \"DIRITTI_SEGRETERIA\"", "\"idTipoPendenza\": \"NESSUNO\"")),
+                404, "TVR_000");
+        modificaTipoVersamento(false, true);
+        conCodice(putPendenza("cod-tv", corpoBase("x", 16.00, "v")), 400, "TVR_001");
+        modificaTipoVersamento(true, false);
+        conCodice(putPendenza("cod-tv", corpoBase("x", 16.00, "v")), 400, "TVD_001");
+        tipoVersamentoDominioRepository.deleteAll();
+        conCodice(putPendenza("cod-tv", corpoBase("x", 16.00, "v")), 404, "TVD_000");
+    }
+
+    @Test
+    @DisplayName("PUT: entrata inesistente o non configurata per il dominio TRB_000, disabilitata TRB_001")
+    void codiciDellEntrata() throws Exception {
+        String ignota = corpoBase("x", 16.00, "v")
+                .replace("\"codEntrata\": \"DIRITTI_SEGRETERIA\"", "\"codEntrata\": \"NESSUNA\"");
+        conCodice(putPendenza("cod-trb", ignota), 404, "TRB_000");
+        TributoEntity tributo = tributoRepository.findAll().get(0);
+        tributo.setAbilitato(false);
+        tributoRepository.save(tributo);
+        conCodice(putPendenza("cod-trb", corpoBase("x", 16.00, "v")), 400, "TRB_001");
+        tributoRepository.deleteAll();
+        conCodice(putPendenza("cod-trb", corpoBase("x", 16.00, "v")), 404, "TRB_000");
+    }
+
+    @Test
+    @DisplayName("PUT: IBAN di accredito non censito VER_020 o disabilitato VER_032, di appoggio VER_033 o "
+            + "VER_034, modificato rispetto all'originale VER_023")
+    void codiciDellIban() throws Exception {
+        String valido = "IT60X0542811101000000123456";
+        String altro = "IT60X0542811101000000123457";
+        String spento = "IT60X0542811101000000123458";
+        String ignoto = "IT60X0542811101000000123459";
+        salvaIban(valido, true);
+        salvaIban(altro, true);
+        salvaIban(spento, false);
+
+        conCodice(putPendenza("cod-iban", corpoConIban(ignoto, null)), 404, "VER_020");
+        conCodice(putPendenza("cod-iban", corpoConIban(spento, null)), 400, "VER_032");
+        conCodice(putPendenza("cod-iban", corpoConIban(valido, ignoto)), 404, "VER_033");
+        conCodice(putPendenza("cod-iban", corpoConIban(valido, spento)), 400, "VER_034");
+
+        putPendenza("cod-iban", corpoConIban(valido, null)).andExpect(status().isCreated());
+        conCodice(putPendenza("cod-iban", corpoConIban(altro, null)), 409, "VER_023");
+        conCodice(putPendenza("cod-iban", corpoBase("iban", 16.00, "voce-iban")), 409, "VER_007");
+    }
+
+    @Test
+    @DisplayName("PUT: voce ripetuta VER_001, importo diverso dalle voci VER_002, NAV SEND VER_040 e VER_041")
+    void codiciDelContenuto() throws Exception {
+        String voce = "{ \"idVocePendenza\": \"v\", \"importo\": 8.0, \"descrizione\": \"test\", "
+                + "\"codEntrata\": \"DIRITTI_SEGRETERIA\" }";
+        String doppia = corpoBase("x", 16.00, "v").replaceFirst("\"voci\": \\[.*\\]",
+                "\"voci\": [ " + voce + ", " + voce + " ]");
+        conCodice(putPendenza("cod-cont", doppia), 400, "VER_001");
+        conCodice(putPendenza("cod-cont", corpoBase("x", 16.00, "v").replaceFirst("\"importo\": 16.0,",
+                "\"importo\": 17.0,")), 400, "VER_002");
+        conCodice(putPendenza("cod-cont", conCampi(corpoBase("x", 16.00, "v"),
+                "\"sendNav\": \"999999999999999999\"")), 400, "VER_040");
+        conCodice(putPendenza("cod-cont", conCampi(corpoBase("x", 16.00, "v"), "\"sendAbilitato\": true, "
+                + "\"numeroAvviso\": \"100000000000000910\", \"sendNav\": \"100000000000000910\"")),
+                400, "VER_041");
+    }
+
+    @Test
+    @DisplayName("PUT: numero avviso non valido VER_017 e VER_039, gia' utilizzato VER_025, modificato VER_024")
+    void codiciDelNumeroAvviso() throws Exception {
+        conCodice(putPendenza("cod-nav", conCampi(corpoBase("x", 16.00, "v"),
+                "\"numeroAvviso\": \"900000000000000000\"")), 400, "VER_017");
+        conCodice(putPendenza("cod-nav", conCampi(corpoBase("x", 16.00, "v"),
+                "\"numeroAvviso\": \"200000000000000000\"")), 400, "VER_039");
+
+        putPendenza("cod-nav", corpoBase("x", 16.00, "v")).andExpect(status().isCreated());
+        putPendenza("cod-nav-altra", corpoBase("x", 16.00, "v")).andExpect(status().isCreated());
+        String usato = leggi("cod-nav").getNumeroAvviso();
+        String altro = leggi("cod-nav-altra").getNumeroAvviso();
+        conCodice(putPendenza("cod-nav-2", conCampi(corpoBase("x", 16.00, "v"),
+                "\"numeroAvviso\": \"" + usato + "\"")), 400, "VER_025");
+        conCodice(putPendenza("cod-nav", conCampi(corpoBase("x", 16.00, "v"),
+                "\"numeroAvviso\": \"" + altro + "\"")), 409, "VER_024");
+    }
+
+    @Test
+    @DisplayName("PUT: prefisso IUV del dominio non numerico, stato 500 invariato con VER_028")
+    void codicePrefissoIuvNonNumerico() throws Exception {
+        modificaDominio(d -> d.setIuvPrefix("AB"));
+        conCodice(putPendenza("cod-iuv", corpoBase("x", 16.00, "v")), 500, "VER_028")
+                .andExpect(jsonPath("$.detail").value("Errore interno del servizio."));
+    }
+
+    @Test
+    @DisplayName("PUT: data di pubblicazione VER_045, VER_046 e VER_047")
+    void codiciDellaDataDiPubblicazione() throws Exception {
+        java.time.LocalDate oggi = java.time.LocalDate.now();
+        conCodice(putPendenza("cod-pubb", conCampi(corpoBase("x", 16.00, "v"), "\"dataPubblicazione\": \""
+                + oggi.plusDays(3) + "\", \"dataScadenza\": \"" + oggi.plusDays(2) + "\"")), 400, "VER_045");
+        conCodice(putPendenza("cod-pubb", conCampi(corpoBase("x", 16.00, "v"),
+                "\"dataPubblicazione\": \"" + oggi.plusYears(20) + "\"")), 400, "VER_046");
+        putPendenza("cod-pubb", corpoBase("x", 16.00, "v")).andExpect(status().isCreated());
+        conCodice(putPendenza("cod-pubb", conCampi(corpoBase("x", 16.00, "v"),
+                "\"dataPubblicazione\": \"" + oggi.plusDays(2) + "\"")), 400, "VER_047");
+    }
+
+    @Test
+    @DisplayName("beneficiario modificato VER_004, pendenza eseguita VER_003 in aggiornamento e VER_009 in "
+            + "annullamento")
+    void codiciDellAggiornamentoEDellAnnullamento() throws Exception {
+        putPendenza("cod-agg", corpoBase("x", 16.00, "v")).andExpect(status().isCreated());
+        salvaUnitaOperativa("UO-ALTRA");
+        conCodice(putPendenza("cod-agg", corpoConUnitaOperativa("x", 16.00, "v", "UO-ALTRA")), 400, "VER_004");
+        dominioRepository.save(DominioEntity.builder().codDominio("11111111111").ragioneSociale("Altro")
+                .abilitato(true).intermediato(false).scaricaFr(false).auxDigit(1).build());
+        conCodice(putPendenza("cod-agg", corpoBase("x", 16.00, "v").replace(ID_DOMINIO, "11111111111")),
+                400, "VER_004");
+
+        segnaEseguita("cod-agg");
+        conCodice(putPendenza("cod-agg", corpoBase("x", 16.00, "v")), 409, "VER_003");
+        conCodice(patchStato("cod-agg", "ANNULLATA"), 409, "VER_009");
+    }
+
+    @Test
+    @DisplayName("PATCH su una pendenza inesistente: VER_008 solo se chiede l'annullamento")
+    void codicePendenzaInesistenteInAnnullamento() throws Exception {
+        conCodice(patchStato("nessuna", "ANNULLATA"), 404, "VER_008");
+        patchStato("nessuna", "NON_ESEGUITA").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.codice").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("PUT di un'applicazione non autorizzata al tipo pendenza: VER_022")
+    void codiceTipoPendenzaNonAutorizzato() throws Exception {
+        ApplicazioneEntity applicazione = applicazioneRepository.findByCodApplicazione(PRINCIPAL).orElseThrow();
+        applicazione.setTrusted(false);
+        applicazioneRepository.save(applicazione);
+        UtenzaEntity utenza = utenzaRepository.findById(applicazione.getIdUtenza()).orElseThrow();
+        utenza.setAutorizzazioneTipiVersStar(false);
+        utenzaRepository.save(utenza);
+
+        conCodice(putPendenza("cod-aut", corpoBase("x", 16.00, "v")), 403, "VER_022");
+    }
+
+    @Test
+    @DisplayName("un rifiuto senza codice non ha i campi di esito")
+    void nessunCampoDiEsitoSenzaCodice() throws Exception {
+        putPendenza("cod-no", "{ \"idDominio\": \"" + ID_DOMINIO + "\" }").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codice").doesNotExist())
+                .andExpect(jsonPath("$.categoria").doesNotExist())
+                .andExpect(jsonPath("$.descrizione").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("la risposta del PUT contiene i dati dell'avviso, uguali alla lettura dell'avviso, in "
+            + "creazione e in aggiornamento")
+    void rispostaDelPutConIDatiDellAvviso() throws Exception {
+        String scadenza = java.time.LocalDate.now().plusDays(30).toString();
+        for (double importo : new double[] { 16.00, 20.00 }) {
+            String corpoRisposta = putPendenza("cod-avv",
+                    conCampi(corpoBase("causale avviso", importo, "v"), "\"dataScadenza\": \"" + scadenza + "\""))
+                    .andExpect(status().is2xxSuccessful())
+                    .andExpect(jsonPath("$.stato").value("NON_ESEGUITA"))
+                    .andExpect(jsonPath("$.importo").value(importo))
+                    .andExpect(jsonPath("$.descrizione").value("causale avviso"))
+                    .andExpect(jsonPath("$.dataScadenza").value(scadenza))
+                    .andExpect(jsonPath("$.numeroDocumento").doesNotExist())
+                    .andReturn().getResponse().getContentAsString();
+            String numeroAvviso = com.jayway.jsonpath.JsonPath.read(corpoRisposta, "$.numeroAvviso");
+            mockMvc.perform(get("/v2/avvisi/{idDominio}/{numeroAvviso}", ID_DOMINIO, numeroAvviso)
+                    .accept(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.qrcode").value((String) com.jayway.jsonpath.JsonPath.read(corpoRisposta,
+                            "$.qrcode")))
+                    .andExpect(jsonPath("$.barcode").value((String) com.jayway.jsonpath.JsonPath.read(corpoRisposta,
+                            "$.barcode")));
+        }
+    }
+
+    @Test
+    @DisplayName("la risposta del PUT riporta il numero documento quando il documento e' nella richiesta")
+    void rispostaDelPutConIlNumeroDocumento() throws Exception {
+        putPendenza("cod-doc", corpoConDocumentoSenzaRata("x", 10.00, "v", "DOC-AVV"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.numeroDocumento").value("DOC-AVV"));
+    }
+
     private void salvaUnitaOperativa(String codUo) {
         DominioEntity dominio = dominioRepository.findById(idDominio).orElseThrow();
         UnitaOperativaEntity unitaOperativa = new UnitaOperativaEntity();
@@ -1226,11 +1501,86 @@ class AddPendenzaControllerTest {
     }
 
     @Test
+    @DisplayName("creazione senza 'idUnitaOperativa': la posizione salva l'id della unita' operativa EC del dominio")
+    void creazioneSenzaUnitaOperativaSalvaLaUnitaOperativaEc() throws Exception {
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-uo-def-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(corpoConDocumento("default", 16.00, "voce-uo-def-1", "DOC-UO-DEF", 1)))
+                .andExpect(status().isCreated());
+
+        Long idEc = unitaOperativaRepository.findByCodUoAndDominioId("EC", idDominio).orElseThrow().getId();
+        inTransazioneDiLettura(() -> {
+            PosizioneDebitoria posizione = posizioneDebitoriaRepository
+                    .findByIdApplicazioneAndIdDominioAndCodDocumento(idApplicazione, idDominio, "DOC-UO-DEF")
+                    .orElseThrow();
+            org.junit.jupiter.api.Assertions.assertEquals(idEc, posizione.getIdUnitaOperativa());
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("creazione senza 'idUnitaOperativa' con la unita' operativa EC del dominio assente: 404, nessuna posizione")
+    void creazioneSenzaUnitaOperativaConEcAssenteRispondeNotFound() throws Exception {
+        unitaOperativaRepository.deleteAll();
+
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-uo-def-2")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(corpoBase("default", 16.00, "voce-uo-def-2")))
+                .andExpect(status().isNotFound());
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, posizioneDebitoriaRepository.count());
+    }
+
+    @Test
+    @DisplayName("creazione senza 'idUnitaOperativa' con la unita' operativa EC disabilitata: 400, nessuna posizione")
+    void creazioneSenzaUnitaOperativaConEcDisabilitataRispondeBadRequest() throws Exception {
+        UnitaOperativaEntity ec = unitaOperativaRepository.findByCodUoAndDominioId("EC", idDominio).orElseThrow();
+        ec.setAbilitato(false);
+        unitaOperativaRepository.save(ec);
+
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-uo-def-3")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(corpoBase("default", 16.00, "voce-uo-def-3")))
+                .andExpect(status().isBadRequest());
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, posizioneDebitoriaRepository.count());
+    }
+
+    @Test
+    @DisplayName("creazione con 'idUnitaOperativa' esplicito non richiede la unita' operativa EC del dominio")
+    void creazioneConUnitaOperativaEsplicitaNonRichiedeEc() throws Exception {
+        UnitaOperativaEntity ec = unitaOperativaRepository.findByCodUoAndDominioId("EC", idDominio).orElseThrow();
+        unitaOperativaRepository.delete(ec);
+        salvaUnitaOperativa("UO1");
+
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-uo-esp-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(corpoConUnitaOperativa("esplicita", 16.00, "voce-uo-esp-1", "UO1")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("update che omette 'idUnitaOperativa' su una posizione creata senza unita' operativa (salvata come EC): 200")
+    void aggiornamentoSenzaUnitaOperativaSuPosizioneCreataConDefaultNonRifiutato() throws Exception {
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-uo-def-4")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(corpoBase("originale", 16.00, "voce-uo-def-4")))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-uo-def-4")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(corpoBase("aggiornata", 20.00, "voce-uo-def-4")))
+                .andExpect(status().isOk());
+
+        Pendenza pendenza = pendenzaRepository.findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(
+                idApplicazione, "pend-uo-def-4").orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(20.00, pendenza.getImporto());
+    }
+
+    @Test
     @DisplayName("update che omette 'idUnitaOperativa' su una pendenza associata a EC: 200, non un 400 per un "
             + "falso cambio di beneficiario (il legacy interpreta l'omissione come EC)")
     void aggiornamentoSenzaUnitaOperativaSuPendenzaEcNonRifiutato() throws Exception {
-        salvaUnitaOperativa("EC");
-
         mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-ec-1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(corpoConUnitaOperativa("originale", 16.00, "voce-ec-1", "EC")))

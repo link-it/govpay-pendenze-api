@@ -17,6 +17,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
+import it.govpay.pendenze.web.RichiestaNonValidaException;
+import it.govpay.pendenze.web.CodiceEsito;
+import it.govpay.common.repository.TipoVersamentoRepository;
 import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.entity.DominioEntity;
 import it.govpay.common.entity.IbanAccreditoEntity;
@@ -24,7 +27,6 @@ import it.govpay.common.entity.TipoContabilita;
 import it.govpay.common.entity.TipoTributoEntity;
 import it.govpay.common.entity.TipoVersamentoDominioEntity;
 import it.govpay.common.entity.TributoEntity;
-import it.govpay.common.entity.UnitaOperativaEntity;
 import it.govpay.common.repository.ApplicazioneRepository;
 import it.govpay.common.repository.DominioRepository;
 import it.govpay.common.repository.IbanAccreditoRepository;
@@ -32,6 +34,7 @@ import it.govpay.common.repository.TipoTributoRepository;
 import it.govpay.common.repository.TipoVersamentoDominioRepository;
 import it.govpay.common.repository.TributoRepository;
 import it.govpay.common.repository.UnitaOperativaRepository;
+import it.govpay.pendenze.anagrafica.UnitaOperativaResolver;
 import it.govpay.pendenze.comando.AggiornamentoPendenza;
 import it.govpay.pendenze.comando.AggiornamentoPosizioneDebitoria;
 import it.govpay.pendenze.comando.ModificaCampo;
@@ -50,11 +53,6 @@ import it.govpay.pendenze.entity.VocePendenza;
 import it.govpay.pendenze.exception.ValidazioneNonSuperataException;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
 import it.govpay.pendenze.repository.PosizioneDebitoriaRepository;
-import it.govpay.pendenze.security.UtenzaDominioEntity;
-import it.govpay.pendenze.security.UtenzaDominioRepository;
-import it.govpay.pendenze.security.UtenzaEntity;
-import it.govpay.pendenze.security.UtenzaRepository;
-import it.govpay.pendenze.security.UtenzaTipoVersamentoRepository;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.v2.api.model.Contabilita;
 import it.govpay.pendenze.v2.api.model.Metadata;
@@ -64,7 +62,6 @@ import it.govpay.pendenze.v2.api.model.NuovoDocumento;
 import it.govpay.pendenze.v2.api.model.Soggetto;
 import it.govpay.pendenze.v2.api.model.TipoSogliaVincoloPagamento;
 import it.govpay.pendenze.v2.api.model.VincoloPagamento;
-import it.govpay.pendenze.web.AccessoNegatoException;
 import it.govpay.pendenze.web.AnagraficaNonTrovataException;
 
 /**
@@ -105,23 +102,16 @@ import it.govpay.pendenze.web.AnagraficaNonTrovataException;
 @Component
 public class NuovaPendenzaMapper {
 
-    /**
-     * Stesso significato gia' usato per nascondere l'UO nelle risposte ({@code PendenzaV2Mapper
-     * #risolviUnitaOperativaDto}): "EC" e' l'ente creditore stesso, non una vera unita'
-     * operativa.
-     */
-    private static final String COD_UNITA_OPERATIVA_EC = "EC";
-
     private final ApplicazioneRepository applicazioneRepository;
     private final DominioRepository dominioRepository;
     private final UnitaOperativaRepository unitaOperativaRepository;
+    private final UnitaOperativaResolver unitaOperativaResolver;
     private final TipoVersamentoDominioRepository tipoVersamentoDominioRepository;
+    private final TipoVersamentoRepository tipoVersamentoRepository;
     private final TipoTributoRepository tipoTributoRepository;
     private final TributoRepository tributoRepository;
     private final IbanAccreditoRepository ibanAccreditoRepository;
-    private final UtenzaRepository utenzaRepository;
-    private final UtenzaTipoVersamentoRepository utenzaTipoVersamentoRepository;
-    private final UtenzaDominioRepository utenzaDominioRepository;
+    private final AutorizzazionePendenzaV2 autorizzazione;
     private final PosizioneDebitoriaRepository posizioneDebitoriaRepository;
     private final PosizioneDebitoriaService posizioneDebitoriaService;
     private final Clock clock;
@@ -133,24 +123,22 @@ public class NuovaPendenzaMapper {
     private final ObjectMapper jsonMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
     public NuovaPendenzaMapper(ApplicazioneRepository applicazioneRepository, DominioRepository dominioRepository,
-            UnitaOperativaRepository unitaOperativaRepository,
-            TipoVersamentoDominioRepository tipoVersamentoDominioRepository,
+            UnitaOperativaRepository unitaOperativaRepository, UnitaOperativaResolver unitaOperativaResolver,
+            TipoVersamentoDominioRepository tipoVersamentoDominioRepository, TipoVersamentoRepository tipoVersamentoRepository,
             TipoTributoRepository tipoTributoRepository, TributoRepository tributoRepository,
-            IbanAccreditoRepository ibanAccreditoRepository, UtenzaRepository utenzaRepository,
-            UtenzaTipoVersamentoRepository utenzaTipoVersamentoRepository,
-            UtenzaDominioRepository utenzaDominioRepository,
+            IbanAccreditoRepository ibanAccreditoRepository, AutorizzazionePendenzaV2 autorizzazione,
             PosizioneDebitoriaRepository posizioneDebitoriaRepository,
             PosizioneDebitoriaService posizioneDebitoriaService, Clock clock) {
         this.applicazioneRepository = applicazioneRepository;
         this.dominioRepository = dominioRepository;
         this.unitaOperativaRepository = unitaOperativaRepository;
+        this.unitaOperativaResolver = unitaOperativaResolver;
         this.tipoVersamentoDominioRepository = tipoVersamentoDominioRepository;
+        this.tipoVersamentoRepository = tipoVersamentoRepository;
         this.tipoTributoRepository = tipoTributoRepository;
         this.tributoRepository = tributoRepository;
         this.ibanAccreditoRepository = ibanAccreditoRepository;
-        this.utenzaRepository = utenzaRepository;
-        this.utenzaTipoVersamentoRepository = utenzaTipoVersamentoRepository;
-        this.utenzaDominioRepository = utenzaDominioRepository;
+        this.autorizzazione = autorizzazione;
         this.posizioneDebitoriaRepository = posizioneDebitoriaRepository;
         this.posizioneDebitoriaService = posizioneDebitoriaService;
         this.clock = clock;
@@ -161,100 +149,37 @@ public class NuovaPendenzaMapper {
     public ApplicazioneEntity risolviApplicazione(String idA2A) {
         return applicazioneRepository.findByCodApplicazione(idA2A)
                 .orElseThrow(() -> new AnagraficaNonTrovataException("nessuna applicazione con idA2A [" + idA2A
-                        + "]"));
+                        + "]", CodiceEsito.APP_000));
     }
 
     private Long risolviIdDominioAbilitato(String idDominio) {
         DominioEntity dominio = dominioRepository.findByCodDominio(idDominio)
                 .orElseThrow(() -> new AnagraficaNonTrovataException("nessun dominio con idDominio [" + idDominio
-                        + "]"));
+                        + "]", CodiceEsito.DOM_000));
         if (Boolean.FALSE.equals(dominio.getAbilitato())) {
-            throw new ValidazioneNonSuperataException("il dominio [" + idDominio + "] non e' abilitato");
+            throw new RichiestaNonValidaException("il dominio [" + idDominio + "] non e' abilitato",
+                    CodiceEsito.DOM_001);
         }
         return dominio.getId();
-    }
-
-    private Long risolviIdUnitaOperativa(Long idDominio, String idUnitaOperativa) {
-        if (idUnitaOperativa == null) {
-            return null;
-        }
-        UnitaOperativaEntity unitaOperativa = unitaOperativaRepository
-                .findByCodUoAndDominioId(idUnitaOperativa, idDominio)
-                .orElseThrow(() -> new AnagraficaNonTrovataException("nessuna unita' operativa con idUnitaOperativa ["
-                        + idUnitaOperativa + "] per il dominio [id:" + idDominio + "]"));
-        if (Boolean.FALSE.equals(unitaOperativa.getAbilitato())) {
-            throw new ValidazioneNonSuperataException("l'unita' operativa [" + idUnitaOperativa
-                    + "] per il dominio [id:" + idDominio + "] non e' abilitata");
-        }
-        return unitaOperativa.getId();
     }
 
     private TipoVersamentoDominioEntity risolviTipoVersamentoDominio(String idTipoPendenza, Long idDominio) {
         TipoVersamentoDominioEntity tvd = tipoVersamentoDominioRepository
                 .findByCodTipoVersamentoAndDominioId(idTipoPendenza, idDominio)
                 .orElseThrow(() -> new AnagraficaNonTrovataException("nessun tipo pendenza [" + idTipoPendenza
-                        + "] configurato per il dominio [id:" + idDominio + "]"));
+                        + "] configurato per il dominio [id:" + idDominio + "]",
+                        tipoVersamentoRepository.findByCodTipoVersamento(idTipoPendenza).isPresent()
+                                ? CodiceEsito.TVD_000
+                                : CodiceEsito.TVR_000));
         if (Boolean.FALSE.equals(tvd.getTipoVersamento().getAbilitato())) {
-            throw new ValidazioneNonSuperataException("il tipo pendenza [" + idTipoPendenza + "] non e' abilitato");
+            throw new RichiestaNonValidaException("il tipo pendenza [" + idTipoPendenza + "] non e' abilitato",
+                    CodiceEsito.TVR_001);
         }
         if (Boolean.FALSE.equals(tvd.getAbilitato())) {
-            throw new ValidazioneNonSuperataException("il tipo pendenza [" + idTipoPendenza
-                    + "] non e' abilitato per il dominio [id:" + idDominio + "]");
+            throw new RichiestaNonValidaException("il tipo pendenza [" + idTipoPendenza
+                    + "] non e' abilitato per il dominio [id:" + idDominio + "]", CodiceEsito.TVD_001);
         }
         return tvd;
-    }
-
-    /**
-     * Verifica dominio E tipo versamento insieme — replica {@code AuthorizationManager
-     * #isTipoVersamentoDominioAuthorized} del legacy ({@code PendenzeDAO#patch}, riga 591,
-     * stesso controllo anche su {@code createOrUpdate}/{@code leggiPendenza}): un'applicazione
-     * non "trusted" deve essere autorizzata SIA sul dominio SIA sul tipo versamento, altrimenti
-     * 403 ({@link AccessoNegatoException}, non 400 — il legacy lancia qui
-     * {@code NotAuthorizedException}). Unico punto usato da {@link #crea}/
-     * {@link #toAggiornamentoPendenza} (PUT) e da {@code PendenzaV2Controller#updatePendenza}
-     * (PATCH, chiamato direttamente su {@code idDominio}/{@code idTipoVersamento} della
-     * pendenza esistente, prima di qualunque operazione — stesso ordine del legacy).
-     * Un'applicazione "trusted" bypassa entrambi i controlli, stesso principio del legacy.
-     */
-    public void verificaAutorizzazioneDominioETipoVersamento(ApplicazioneEntity applicazione, Long idDominio,
-            Long idTipoVersamento) {
-        if (Boolean.TRUE.equals(applicazione.getTrusted())) {
-            return;
-        }
-        UtenzaEntity utenza = utenzaRepository.findById(applicazione.getIdUtenza())
-                .orElseThrow(() -> new IllegalStateException("applicazione [id:" + applicazione.getId()
-                        + "] non ha un'utenza valida (idUtenza [" + applicazione.getIdUtenza() + "])"));
-        if (!Boolean.TRUE.equals(utenza.getAutorizzazioneDominiStar()) && !autorizzataSulDominio(utenza, idDominio)) {
-            throw new AccessoNegatoException("l'applicazione [" + applicazione.getCodApplicazione()
-                    + "] non e' autorizzata al dominio [id:" + idDominio + "]");
-        }
-        if (!Boolean.TRUE.equals(utenza.getAutorizzazioneTipiVersStar())
-                && !utenzaTipoVersamentoRepository.existsByIdUtenzaAndIdTipoVersamento(utenza.getId(),
-                        idTipoVersamento)) {
-            throw new AccessoNegatoException("l'applicazione [" + applicazione.getCodApplicazione()
-                    + "] non e' autorizzata alla gestione del tipo pendenza [id:" + idTipoVersamento + "]");
-        }
-    }
-
-    /**
-     * Stessa risoluzione di {@code ProfiloMapper#risolviDomini}, duplicata deliberatamente
-     * (vedi Javadoc di classe): una riga di {@code utenze_domini} ha {@code idDominio} oppure
-     * {@code idUo} (mai entrambi) — quando e' una UO il dominio autorizzato e' quello del
-     * padre.
-     */
-    private boolean autorizzataSulDominio(UtenzaEntity utenza, Long idDominio) {
-        for (UtenzaDominioEntity riga : utenzaDominioRepository.findByIdUtenza(utenza.getId())) {
-            if (idDominio.equals(riga.getIdDominio())) {
-                return true;
-            }
-            if (riga.getIdUo() != null) {
-                Optional<UnitaOperativaEntity> uo = unitaOperativaRepository.findById(riga.getIdUo());
-                if (uo.isPresent() && idDominio.equals(uo.get().getDominio().getId())) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static String codificaIuvEffettiva(TipoVersamentoDominioEntity tvd) {
@@ -264,27 +189,28 @@ public class NuovaPendenzaMapper {
     private Long risolviIdTributo(String codEntrata, Long idDominio) {
         TipoTributoEntity tipoTributo = tipoTributoRepository.findByCodTributo(codEntrata)
                 .orElseThrow(() -> new AnagraficaNonTrovataException("nessun tipo tributo con codEntrata ["
-                        + codEntrata + "]"));
+                        + codEntrata + "]", CodiceEsito.TRB_000));
         TributoEntity tributo = tributoRepository.findByDominioIdAndTipoTributoId(idDominio, tipoTributo.getId())
                 .orElseThrow(() -> new AnagraficaNonTrovataException("nessun tributo [" + codEntrata
-                        + "] configurato per il dominio [id:" + idDominio + "]"));
+                        + "] configurato per il dominio [id:" + idDominio + "]", CodiceEsito.TRB_000));
         if (Boolean.FALSE.equals(tributo.getAbilitato())) {
-            throw new ValidazioneNonSuperataException("il tributo [" + codEntrata + "] per il dominio [id:"
-                    + idDominio + "] non e' abilitato");
+            throw new RichiestaNonValidaException("il tributo [" + codEntrata + "] per il dominio [id:"
+                    + idDominio + "] non e' abilitato", CodiceEsito.TRB_001);
         }
         return tributo.getId();
     }
 
-    private Long risolviIdIban(String codIban, Long idDominio) {
+    private Long risolviIdIban(String codIban, Long idDominio, CodiceEsito nonCensito,
+            CodiceEsito nonAbilitato) {
         if (codIban == null) {
             return null;
         }
         IbanAccreditoEntity iban = ibanAccreditoRepository.findByCodIbanAndDominioId(codIban, idDominio)
                 .orElseThrow(() -> new AnagraficaNonTrovataException("nessun IBAN [" + codIban
-                        + "] censito per il dominio [id:" + idDominio + "]"));
+                        + "] censito per il dominio [id:" + idDominio + "]", nonCensito));
         if (Boolean.FALSE.equals(iban.getAbilitato())) {
-            throw new ValidazioneNonSuperataException("l'IBAN [" + codIban + "] per il dominio [id:" + idDominio
-                    + "] non e' abilitato");
+            throw new RichiestaNonValidaException("l'IBAN [" + codIban + "] per il dominio [id:" + idDominio
+                    + "] non e' abilitato", nonAbilitato);
         }
         return iban.getId();
     }
@@ -345,7 +271,7 @@ public class NuovaPendenzaMapper {
 
         DatiOpzionePagamento datiOpzione = new DatiOpzionePagamento(tipologiaEGiorni.tipologia(),
                 tipologiaEGiorni.giorni(), null, null, false, null, List.of(datiPendenza));
-        Long idUnitaOperativa = risolviIdUnitaOperativa(idDominio, dto.getIdUnitaOperativa());
+        Long idUnitaOperativa = unitaOperativaResolver.risolviPerCreazione(idDominio, dto.getIdUnitaOperativa());
         DatiPdDebitore debitore = new DatiPdDebitore(toDatiDebitore(dto.getSoggettoPagatore()),
                 List.of(datiOpzione));
         DatiPosizioneDebitoria comando = new DatiPosizioneDebitoria(codDocumento, applicazione.getId(), idDominio,
@@ -353,6 +279,19 @@ public class NuovaPendenzaMapper {
 
         PosizioneDebitoria creata = posizioneDebitoriaService.crea(comando);
         return creata.getOpzioniPagamento().get(0).getPendenze().get(0);
+    }
+
+    /**
+     * Blocca la posizione del documento indicato nella richiesta, se esiste gia'. Senza documento,
+     * o con documento o dominio non ancora censiti, non c'e' nulla da bloccare.
+     */
+    void bloccaPosizioneDelDocumento(ApplicazioneEntity applicazione, NuovaPendenza dto) {
+        NuovoDocumento documento = dto.getDocumento();
+        if (documento == null || documento.getIdentificativo() == null) {
+            return;
+        }
+        dominioRepository.findByCodDominio(dto.getIdDominio()).ifPresent(dominio -> posizioneDebitoriaService
+                .bloccaPosizione(applicazione.getId(), dominio.getId(), documento.getIdentificativo()));
     }
 
     /**
@@ -515,7 +454,7 @@ public class NuovaPendenzaMapper {
     private DatiPendenza toDatiPendenza(String idPendenza, NuovaPendenza dto, Long idDominio,
             ApplicazioneEntity applicazione) {
         TipoVersamentoDominioEntity tvd = risolviTipoVersamentoDominio(dto.getIdTipoPendenza(), idDominio);
-        verificaAutorizzazioneDominioETipoVersamento(applicazione, idDominio, tvd.getTipoVersamento().getId());
+        autorizzazione.verificaTipoPut(applicazione, tvd.getTipoVersamento().getId());
         List<DatiVocePendenza> voci = toDatiVoci(dto.getVoci(), idDominio);
         return new DatiPendenza(idPendenza, tvd.getId(), tvd.getTipoVersamento().getId(), codificaIuvEffettiva(tvd),
                 dto.getImporto(), dto.getNumeroAvviso(), null, aInizioGiorno(dto.getDataValidita()),
@@ -550,7 +489,7 @@ public class NuovaPendenzaMapper {
             throw new ValidazioneNonSuperataException("'voci' deve contenere almeno un elemento");
         }
         TipoVersamentoDominioEntity tvd = risolviTipoVersamentoDominio(dto.getIdTipoPendenza(), idDominio);
-        verificaAutorizzazioneDominioETipoVersamento(applicazione, idDominio, tvd.getTipoVersamento().getId());
+        autorizzazione.verificaTipoPut(applicazione, tvd.getTipoVersamento().getId());
         List<DatiVocePendenza> voci = toDatiVoci(dto.getVoci(), idDominio);
         return new AggiornamentoPendenza(idPendenza, tvd.getId(), tvd.getTipoVersamento().getId(),
                 codificaIuvEffettiva(tvd), dto.getImporto(), dto.getNumeroAvviso(),
@@ -574,32 +513,16 @@ public class NuovaPendenzaMapper {
     public void validaBeneficiarioInvariato(NuovaPendenza dto, PosizioneDebitoria posizioneEsistente) {
         Long idDominioRichiesto = risolviIdDominioAbilitato(dto.getIdDominio());
         if (!idDominioRichiesto.equals(posizioneEsistente.getIdDominio())) {
-            throw new ValidazioneNonSuperataException("non e' consentito modificare il dominio di una pendenza "
+            throw new RichiestaNonValidaException("non e' consentito modificare il dominio di una pendenza "
                     + "esistente (richiesto [" + dto.getIdDominio() + "], originale [id:"
-                    + posizioneEsistente.getIdDominio() + "])");
+                    + posizioneEsistente.getIdDominio() + "])", CodiceEsito.VER_004);
         }
-        Long idUnitaOperativaRichiesta = risolviIdUnitaOperativa(idDominioRichiesto, dto.getIdUnitaOperativa());
-        if (!Objects.equals(normalizzaUnitaOperativaEc(idUnitaOperativaRichiesta),
-                normalizzaUnitaOperativaEc(posizioneEsistente.getIdUnitaOperativa()))) {
-            throw new ValidazioneNonSuperataException("non e' consentito modificare l'unita' operativa di una "
-                    + "pendenza esistente");
+        Long idUnitaOperativaRichiesta = unitaOperativaResolver.risolvi(idDominioRichiesto, dto.getIdUnitaOperativa());
+        if (!Objects.equals(unitaOperativaResolver.normalizzaEc(idUnitaOperativaRichiesta),
+                unitaOperativaResolver.normalizzaEc(posizioneEsistente.getIdUnitaOperativa()))) {
+            throw new RichiestaNonValidaException("non e' consentito modificare l'unita' operativa di una "
+                    + "pendenza esistente", CodiceEsito.VER_004);
         }
-    }
-
-    /**
-     * {@code null} e l'id della UO "EC" sono equivalenti per questo confronto: il legacy
-     * interpreta l'omissione di {@code idUnitaOperativa} come EC (l'ente creditore stesso), e
-     * questo wrapper la nasconde comunque nelle risposte ({@code PendenzaV2Mapper
-     * #risolviUnitaOperativaDto}) — un aggiornamento che omette il campo su una pendenza gia'
-     * associata a EC non e' un cambio di beneficiario, va ammesso.
-     */
-    private Long normalizzaUnitaOperativaEc(Long idUnitaOperativa) {
-        if (idUnitaOperativa == null) {
-            return null;
-        }
-        boolean ec = unitaOperativaRepository.findById(idUnitaOperativa).map(UnitaOperativaEntity::getCodUo)
-                .map(COD_UNITA_OPERATIVA_EC::equals).orElse(false);
-        return ec ? null : idUnitaOperativa;
     }
 
     // ── Voci (comuni a creazione e aggiornamento) ───────────────────────────────────────
@@ -653,8 +576,10 @@ public class NuovaPendenzaMapper {
             idTributo = risolviIdTributo(v.getCodEntrata(), idDominioEffettivo);
         } else if (v.getIbanAccredito() != null && v.getTipoContabilita() != null
                 && v.getCodiceContabilita() != null) {
-            idIbanAccredito = risolviIdIban(v.getIbanAccredito(), idDominioEffettivo);
-            idIbanAppoggio = risolviIdIban(v.getIbanAppoggio(), idDominioEffettivo);
+            idIbanAccredito = risolviIdIban(v.getIbanAccredito(), idDominioEffettivo, CodiceEsito.VER_020,
+                    CodiceEsito.VER_032);
+            idIbanAppoggio = risolviIdIban(v.getIbanAppoggio(), idDominioEffettivo, CodiceEsito.VER_033,
+                    CodiceEsito.VER_034);
         } else {
             throw new ValidazioneNonSuperataException("la voce [" + v.getIdVocePendenza() + "] non indica ne' un "
                     + "bollo (tipoBollo+hashDocumento+provinciaResidenza), ne' codEntrata, ne' un IBAN diretto "
@@ -726,7 +651,8 @@ public class NuovaPendenzaMapper {
     private void applicaNotificaSend(Pendenza pendenza, NuovaPendenza dto) {
         boolean abilitato = Boolean.TRUE.equals(dto.getSendAbilitato());
         if (!abilitato && dto.getSendNav() != null) {
-            throw new ValidazioneNonSuperataException("'sendNav' e' ammesso solo con 'sendAbilitato' a true");
+            throw new RichiestaNonValidaException("'sendNav' e' ammesso solo con 'sendAbilitato' a true",
+                    CodiceEsito.VER_040);
         }
         String nav = dto.getSendNav() != null ? dto.getSendNav() : pendenza.getSendNav();
         posizioneDebitoriaService.impostaNotificaSendPendenza(pendenza, abilitato, nav);

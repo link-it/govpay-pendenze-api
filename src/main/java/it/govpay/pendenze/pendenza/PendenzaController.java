@@ -16,8 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
-import it.govpay.pendenze.api.model.LinguaSecondaria;
 import it.govpay.pendenze.api.model.NuovaPendenza;
 import it.govpay.pendenze.api.model.Pagination;
 import it.govpay.pendenze.api.model.PendenzaIndex;
@@ -47,8 +47,9 @@ import it.govpay.pendenze.rendicontazione.RendicontazioneMapper;
 import it.govpay.pendenze.repository.RicevutaElenco;
 import it.govpay.pendenze.ricevuta.RicevutaMapper;
 import it.govpay.pendenze.ricevuta.RicevutaPdfPayloadMapper;
-import it.govpay.pendenze.security.AclAuthorizer;
-import it.govpay.pendenze.security.CurrentApplicazioneService;
+import it.govpay.pendenze.security.AutorizzazioneAmbiti;
+import it.govpay.pendenze.security.AutorizzazioneApplicazione;
+import it.govpay.pendenze.security.NaturaOperazione;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.service.RicevutaRendicontazioneService;
 import it.govpay.pendenze.web.NotAcceptableMediaTypeException;
@@ -84,8 +85,8 @@ public class PendenzaController implements PendenzeApi {
     private final ObjectMapper objectMapper;
     private final HttpServletRequest currentRequest;
     private final HttpServletResponse currentResponse;
-    private final CurrentApplicazioneService currentApplicazioneService;
-    private final AclAuthorizer aclAuthorizer;
+    private final AutorizzazioneApplicazione autorizzazioneApplicazione;
+    private final AutorizzazioneAmbiti autorizzazioneAmbiti;
 
     public PendenzaController(PosizioneDebitoriaMapper mapper,
             AvvisoPdfPayloadMapper avvisoPdfPayloadMapper, StampeClient stampeClient,
@@ -95,7 +96,7 @@ public class PendenzaController implements PendenzeApi {
             RicevutaPdfPayloadMapper ricevutaPdfPayloadMapper,
             RendicontazioneMapper rendicontazioneMapper, ObjectMapper objectMapper,
             HttpServletRequest currentRequest, HttpServletResponse currentResponse,
-            CurrentApplicazioneService currentApplicazioneService, AclAuthorizer aclAuthorizer) {
+            AutorizzazioneApplicazione autorizzazioneApplicazione, AutorizzazioneAmbiti autorizzazioneAmbiti) {
         this.mapper = mapper;
         this.avvisoPdfPayloadMapper = avvisoPdfPayloadMapper;
         this.stampeClient = stampeClient;
@@ -108,8 +109,8 @@ public class PendenzaController implements PendenzeApi {
         this.objectMapper = objectMapper;
         this.currentRequest = currentRequest;
         this.currentResponse = currentResponse;
-        this.currentApplicazioneService = currentApplicazioneService;
-        this.aclAuthorizer = aclAuthorizer;
+        this.autorizzazioneApplicazione = autorizzazioneApplicazione;
+        this.autorizzazioneAmbiti = autorizzazioneAmbiti;
     }
 
     /**
@@ -123,14 +124,19 @@ public class PendenzaController implements PendenzeApi {
     @Override
     @Transactional
     public ResponseEntity<Void> updatePendenza(String idA2A, String idPendenza, NuovaPendenza nuovaPendenza) {
-        aclAuthorizer.richiedeScrittura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (nuovaPendenza == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        posizioneDebitoriaService.bloccaPosizioneDellaPendenza(idA2A, idPendenza);
         var pendenza = posizioneDebitoriaService.trovaPendenzaPerIdentificativo(idA2A, idPendenza)
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza ["
                         + idPendenza + "] per idA2A [" + idA2A + "]"));
+        var posizione = pendenza.getOpzionePagamento().getPosizioneDebitoria();
+        autorizzazioneAmbiti.verificaDominioEUnitaOperativa(applicazione, posizione.getIdDominio(),
+                posizione.getIdUnitaOperativa());
+        autorizzazioneAmbiti.verificaPendenze(applicazione, List.of(pendenza),
+                NaturaOperazione.CREAZIONE_O_AGGIORNAMENTO_DATI);
         posizioneDebitoriaService.aggiornaPendenza(idA2A, idPendenza,
                 mapper.toAggiornamentoPendenza(idA2A, pendenza.getIdDominio(), nuovaPendenza));
         return ResponseEntity.ok().build();
@@ -146,8 +152,7 @@ public class PendenzaController implements PendenzeApi {
     @Override
     @Transactional(readOnly = true)
     public ResponseEntity<it.govpay.pendenze.api.model.Pendenza> getPendenza(String idA2A, String idPendenza) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         Pendenza pendenza = posizioneDebitoriaService.trovaPendenzaPerIdentificativo(idA2A, idPendenza)
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza [" + idPendenza
                         + "] per idA2A [" + idA2A + "]"));
@@ -194,21 +199,11 @@ public class PendenzaController implements PendenzeApi {
     @Transactional(readOnly = true)
     public ResponseEntity<Resource> getStampaPendenza(String idA2A, String idPendenza,
             PersonalizzazioneAvviso personalizzazioneAvviso) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         verificaAcceptCompatibileConPdf();
 
-        LinguaSecondaria linguaSecondaria = personalizzazioneAvviso == null ? null
-                : personalizzazioneAvviso.getLinguaSecondaria();
-        String causaleTradotta = personalizzazioneAvviso == null ? null
-                : personalizzazioneAvviso.getCausaleTradotta();
-        String informativaImporto = personalizzazioneAvviso == null ? null
-                : personalizzazioneAvviso.getInformativaImporto();
-        String informativaImportoTradotta = personalizzazioneAvviso == null ? null
-                : personalizzazioneAvviso.getInformativaImportoTradotta();
-
         Pendenza pendenza = trovaPendenza(idA2A, idPendenza);
-        streamAvvisoPdf(pendenza, linguaSecondaria, causaleTradotta, informativaImporto, informativaImportoTradotta);
+        streamAvvisoPdf(pendenza, personalizzazioneAvviso);
         return ResponseEntity.ok().build();
     }
 
@@ -218,9 +213,8 @@ public class PendenzaController implements PendenzeApi {
                         + "] per idA2A [" + idA2A + "]"));
     }
 
-    private void streamAvvisoPdf(Pendenza pendenza, LinguaSecondaria linguaSecondaria, String causaleTradotta,
-            String informativaImporto, String informativaImportoTradotta) {
-        rifiutaBilingueSenzaCausaleTradotta(linguaSecondaria, causaleTradotta);
+    private void streamAvvisoPdf(Pendenza pendenza, PersonalizzazioneAvviso personalizzazione) {
+        AvvisoPdfPayloadMapper.verificaCausaleTradotta(personalizzazione);
         if (AvvisoPdfPayloadMapper.isPendenzaMbt(pendenza)) {
             throw new AvvisoMbtException(
                     "Avviso PDF non disponibile per pendenze con Marca da Bollo Telematica.");
@@ -229,8 +223,7 @@ public class PendenzaController implements PendenzeApi {
             throw new AvvisoAnagraficaAssenteException(
                     "Avviso PDF non disponibile: anagrafica del debitore assente.");
         }
-        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, linguaSecondaria, causaleTradotta,
-                informativaImporto, informativaImportoTradotta);
+        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, personalizzazione);
         currentResponse.setContentType(MediaType.APPLICATION_PDF_VALUE);
         currentResponse.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                 "attachment; filename=\"" + pendenza.getNumeroAvviso() + ".pdf\"");
@@ -289,22 +282,6 @@ public class PendenzaController implements PendenzeApi {
     }
 
     /**
-     * {@code causaleTradotta} e' obbligatorio quando si richiede l'avviso bilingue: senza, il
-     * {@code second_language.title} inviato a govpay-stampe risulterebbe {@code null}, campo
-     * richiesto dal suo schema ({@code bilinguism}/{@code language}/{@code title}) — senza
-     * questo controllo a monte, il 400 di govpay-stampe arriverebbe al chiamante come 502
-     * generico invece di un 400 chiaro e azionabile.
-     */
-    private void rifiutaBilingueSenzaCausaleTradotta(LinguaSecondaria linguaSecondaria, String causaleTradotta) {
-        boolean bilingue = linguaSecondaria != null;
-        if (bilingue && causaleTradotta == null) {
-            throw new ValidazioneNonSuperataException(
-                    "il parametro 'causaleTradotta' e' obbligatorio quando 'linguaSecondaria' e' specificato: "
-                            + "un avviso bilingue senza causale tradotta non e' un documento valido.");
-        }
-    }
-
-    /**
      * Nessun campo ordinabile per default (vedi Javadoc di {@link CriteriOrdinamento}):
      * questo endpoint ne espone tre, ragionevoli per un elenco di pendenze e tutti colonne
      * dirette di {@code versamenti} — nessuna indicazione esplicita nello YAML su quali
@@ -335,8 +312,7 @@ public class PendenzaController implements PendenzeApi {
     @Transactional(readOnly = true)
     public ResponseEntity<Pendenze> findPendenze(String idA2A, String numeroAvviso, String idDominio, Integer offset,
             String cursor, Integer limit, String sort, String fields, Boolean total) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         boolean modalitaCursore = cursor != null;
         if (modalitaCursore) {
             rifiutaSeIncompatibiliConCursore(sort, total);
@@ -409,8 +385,7 @@ public class PendenzaController implements PendenzeApi {
     @Transactional(readOnly = true)
     public ResponseEntity<Ricevute> findRicevutePendenza(String idA2A, String idPendenza, Integer offset,
             String cursor, Integer limit, String sort, String fields, Boolean total) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         boolean modalitaCursore = cursor != null;
         if (modalitaCursore) {
             rifiutaSeIncompatibiliConCursore(sort, total);
@@ -461,8 +436,7 @@ public class PendenzaController implements PendenzeApi {
     @Override
     @Transactional(readOnly = true)
     public ResponseEntity<Ricevuta> getRicevutaPendenza(String idA2A, String idPendenza, String iur) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         Pendenza pendenza = trovaPendenza(idA2A, idPendenza);
         Rpt rpt = ricevutaRendicontazioneService.trovaRicevuta(pendenza.getId(), iur)
                 .orElseThrow(() -> new RisorsaNonTrovataException(
@@ -481,8 +455,7 @@ public class PendenzaController implements PendenzeApi {
     @Override
     @Transactional(readOnly = true)
     public ResponseEntity<Resource> getStampaRicevutaPendenza(String idA2A, String idPendenza, String iur) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         verificaAcceptCompatibileConPdf();
 
         Pendenza pendenza = trovaPendenza(idA2A, idPendenza);
@@ -524,8 +497,7 @@ public class PendenzaController implements PendenzeApi {
     @Transactional(readOnly = true)
     public ResponseEntity<Rendicontazioni> findRendicontazioniPendenza(String idA2A, String idPendenza, Integer offset,
             String cursor, Integer limit, String sort, String fields, Boolean total) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         boolean modalitaCursore = cursor != null;
         if (modalitaCursore) {
             rifiutaSeIncompatibiliConCursore(sort, total);

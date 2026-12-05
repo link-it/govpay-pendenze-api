@@ -1,5 +1,7 @@
 package it.govpay.pendenze.web;
 
+import java.util.Optional;
+
 /**
  * Sollevata quando un codice di un'anagrafica esterna riferito da una richiesta (idA2A,
  * idDominio, idUnitaOperativa, idTipoPendenza) non risolve a nessuna riga esistente.
@@ -12,11 +14,23 @@ package it.govpay.pendenze.web;
  * in un proprio {@code it.govpay.pendenze.exception}) apposta per non condividere il nome di
  * package con quello, gia' usato dalla libreria.</p>
  */
-public class AnagraficaNonTrovataException extends RuntimeException {
+public class AnagraficaNonTrovataException extends RuntimeException implements ConCodiceEsito {
 
     private static final long serialVersionUID = 1L;
 
+    private CodiceEsito codiceEsito;
+
     public AnagraficaNonTrovataException(String messaggio) {
         super(messaggio);
+    }
+
+    public AnagraficaNonTrovataException(String messaggio, CodiceEsito codiceEsito) {
+        super(messaggio);
+        this.codiceEsito = codiceEsito;
+    }
+
+    @Override
+    public Optional<CodiceEsito> codiceEsito() {
+        return Optional.ofNullable(codiceEsito);
     }
 }

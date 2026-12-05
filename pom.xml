@@ -221,6 +221,14 @@
             <artifactId>jackson-module-jakarta-xmlbind-annotations</artifactId>
         </dependency>
 
+        <!-- java.time per i mapper Jackson 2 (NuovaPendenzaMapper, RicevutaJsonConverter) e
+             per il client govpay-stampe generato: arrivava transitivamente da swagger-core 2.x,
+             che dalla 3.0 usa Jackson 3. Versione gestita dal BOM Jackson 2. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+        </dependency>
+
         <!-- Swagger Annotations -->
         <dependency>
             <groupId>io.swagger.core.v3</groupId>

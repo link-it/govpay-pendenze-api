@@ -54,10 +54,12 @@ import it.govpay.common.entity.TipoVersamentoEntity;
 import it.govpay.common.entity.TributoEntity;
 import it.govpay.common.repository.ApplicazioneRepository;
 import it.govpay.common.repository.DominioRepository;
+import it.govpay.common.repository.UnitaOperativaRepository;
 import it.govpay.common.repository.TipoTributoRepository;
 import it.govpay.common.repository.TipoVersamentoDominioRepository;
 import it.govpay.common.repository.TipoVersamentoRepository;
 import it.govpay.common.repository.TributoRepository;
+import it.govpay.pendenze.anagrafica.UnitaOperativaFixtures;
 import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.pendenze.model.StatoPendenza;
 import it.govpay.pendenze.repository.PendenzaRepository;
@@ -157,6 +159,9 @@ class GetAvvisiDocumentoControllerTest {
     private DominioRepository dominioRepository;
 
     @Autowired
+    private UnitaOperativaRepository unitaOperativaRepository;
+
+    @Autowired
     private TipoVersamentoRepository tipoVersamentoRepository;
 
     @Autowired
@@ -193,7 +198,7 @@ class GetAvvisiDocumentoControllerTest {
         utenza.setPrincipalOriginale(PRINCIPAL);
         utenza.setAbilitato(true);
         utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(PASSWORD));
         utenza = utenzaRepository.save(utenza);
 
@@ -220,6 +225,7 @@ class GetAvvisiDocumentoControllerTest {
                 .scaricaFr(false)
                 .auxDigit(1)
                 .build());
+        UnitaOperativaFixtures.salvaEc(unitaOperativaRepository, dominio);
 
         TipoVersamentoEntity tipoVersamento = new TipoVersamentoEntity();
         tipoVersamento.setCodTipoVersamento("DIRITTI_SEGRETERIA");
@@ -262,6 +268,7 @@ class GetAvvisiDocumentoControllerTest {
         tipoVersamentoRepository.deleteAll();
         tributoRepository.deleteAll();
         tipoTributoRepository.deleteAll();
+        unitaOperativaRepository.deleteAll();
         dominioRepository.deleteAll();
         applicazioneRepository.deleteAll();
         aclRepository.deleteAll();

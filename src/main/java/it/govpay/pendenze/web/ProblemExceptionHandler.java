@@ -1,12 +1,15 @@
 package it.govpay.pendenze.web;
 
 import java.net.URI;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -24,6 +27,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import it.govpay.pendenze.exception.ConCasoRifiuto;
 import it.govpay.pendenze.api.model.Problem;
 import it.govpay.pendenze.avviso.AvvisoAnagraficaAssenteException;
 import it.govpay.pendenze.avviso.AvvisoDocumentoNonDisponibileException;
@@ -230,7 +234,9 @@ public class ProblemExceptionHandler {
     }
 
     /**
-     * Rete di sicurezza al confine REST per {@code attiva}/{@code annulla}
+     * Fallimenti per blocco (attesa scaduta o deadlock) sollevati dal database: 409.
+     *
+     * <p>Rete di sicurezza al confine REST per {@code attiva}/{@code annulla}
      * (govpay-common-pendenze): a differenza di
      * {@code aggiungiOpzionePagamento}/{@code aggiorna}, questi due metodi non passano da
      * {@code saveAndFlush} con un {@code catch} dedicato — lanciano
@@ -248,8 +254,8 @@ public class ProblemExceptionHandler {
      * rieseguire l'intera transazione applicativa, con un numero limitato di tentativi
      * (retry-and-reread), non limitarsi a propagare un 409 a chi non può interpretarlo.</p>
      */
-    @ExceptionHandler(OptimisticLockingFailureException.class)
-    public ResponseEntity<Problem> handleOptimisticLockingFailure(OptimisticLockingFailureException ex,
+    @ExceptionHandler({ OptimisticLockingFailureException.class, PessimisticLockingFailureException.class })
+    public ResponseEntity<Problem> handleOptimisticLockingFailure(ConcurrencyFailureException ex,
             HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, "La risorsa e' stata modificata concorrentemente: riprovare.", request,
                 ex);
@@ -298,18 +304,32 @@ public class ProblemExceptionHandler {
 
     private ResponseEntity<Problem> build(HttpStatus status, String detail, HttpServletRequest request,
             Exception ex, HttpHeaders headers) {
-        Problem problem = new Problem(status.value())
-                .title(status.getReasonPhrase())
+        boolean v2 = isV2(request);
+        Problem problem = (v2 ? codiceEsito(ex) : Optional.<CodiceEsito>empty())
+                .<Problem>map(esito -> new ProblemEsito(status.value(), esito))
+                .orElseGet(() -> new Problem(status.value()));
+        problem.title(status.getReasonPhrase())
                 .detail(detail)
                 .instance(URI.create(request.getRequestURI()));
         logException(status, request, ex);
-        return ResponseEntity.status(status).headers(headers).contentType(problemJson(request)).body(problem);
+        return ResponseEntity.status(status).headers(headers).contentType(v2 ? PROBLEM_JSON : PROBLEM_JSON_UTF8)
+                .body(problem);
     }
 
-    private MediaType problemJson(HttpServletRequest request) {
+    private boolean isV2(HttpServletRequest request) {
         String contextPath = request.getContextPath();
         String path = request.getRequestURI().substring(contextPath == null ? 0 : contextPath.length());
-        return path.equals(v2BasePath) || path.startsWith(v2BasePath + "/") ? PROBLEM_JSON : PROBLEM_JSON_UTF8;
+        return path.equals(v2BasePath) || path.startsWith(v2BasePath + "/");
+    }
+
+    private static Optional<CodiceEsito> codiceEsito(Exception ex) {
+        if (ex instanceof ConCodiceEsito conCodice && conCodice.codiceEsito().isPresent()) {
+            return conCodice.codiceEsito();
+        }
+        if (ex instanceof ConCasoRifiuto conCaso) {
+            return conCaso.casoRifiuto().map(CodiceEsito::da);
+        }
+        return Optional.empty();
     }
 
     private void logException(HttpStatus status, HttpServletRequest request, Exception ex) {

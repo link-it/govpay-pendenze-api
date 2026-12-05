@@ -29,7 +29,7 @@ Le operazioni e il modello dei dati sono quelli della libreria [govpay-common-pe
 | `addPosizioneDebitoria` | `POST /posizioni-debitorie/{idA2A}` | Creazione di una posizione debitoria |
 | `getPosizioneDebitoria` | `GET /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}` | Dettaglio di una posizione debitoria |
 | `updatePosizioneDebitoria` | `PATCH /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}` | Aggiornamento di una posizione debitoria |
-| `getStampaPosizioneDebitoria` | `GET /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/stampa` | Avviso di pagamento in PDF |
+| `getStampaPosizioneDebitoria` | `POST /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/stampa` | Avviso di pagamento in PDF |
 | `addOpzionePagamento` | `POST /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/opzioni-pagamento` | Aggiunta di un'opzione di pagamento a ciascun debitore |
 | `updateOpzionePagamento` | `PATCH /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/opzioni-pagamento/{idOpzionePagamento}` | Aggiornamento di un'opzione di pagamento: stato (annulla, ripristina) o notifica SEND |
 | `addDebitore` | `POST /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/debitori` | Aggiunta di un debitore, con le sue opzioni, a una posizione esistente |
@@ -64,6 +64,8 @@ Le operazioni e il modello dei dati sono quelli della libreria [govpay-common-pe
 
 `GET /allegati/{id}` (`getAllegatoPendenza`) è nella specifica v2 ma non è implementato: risponde `501 Not Implemented`.
 
+Quando un rifiuto corrisponde a un codice di esito di GovPay, la risposta di errore della v2 contiene, oltre ai campi di RFC 7807, `codice` (per esempio `VER_022`), `categoria` e `descrizione`. La risposta di `PUT /pendenze/{idA2A}/{idPendenza}` contiene i dati dell'avviso (`stato`, `importo`, `dataValidita`, `dataScadenza`, `descrizione`, `tassonomiaAvviso`, `qrcode`, `barcode`) e, se il documento è nella richiesta, `numeroDocumento`.
+
 Una voce di tipo bollo (`tipoBollo`, `hashDocumento`, `provinciaResidenza`) va caricata con `tipoContabilita` e `codiceContabilita`, che ne formano la tassonomia: senza, la richiesta è rifiutata con `400`.
 
 ### Amministrazione
@@ -82,9 +84,25 @@ Questi path non hanno base path. La documentazione interattiva generata dai cont
 ### Autenticazione e autorizzazione
 
 - **Autenticazione**: HTTP Basic, verificata con [govpay-common-auth](https://github.com/link-it/govpay-common-auth) sulle utenze di GovPay (tabella `utenze`, password con hash SHA-512 crypt; in lettura anche MD5 crypt). L'utenza deve essere abilitata ed essere quella di un'applicazione (`applicazioni.id_utenza`).
-- **Applicazione**: l'`idA2A` nel path deve essere il codice dell'applicazione autenticata, altrimenti la risposta è `403`.
+- **Applicazione**: l'`idA2A` nel path deve essere il codice dell'applicazione autenticata, altrimenti la risposta è `403`, salvo la delega descritta sotto.
+- **Delega**: un'utenza elencata in `govpay.pendenze.delega.utenze` può operare, sulle operazioni con `idA2A` nel path, per conto dell'applicazione indicata. Cambia solo il confronto con `idA2A`: ACL, abilitazione dell'utenza e controlli su dominio, unità operativa e tipo pendenza si applicano all'applicazione indicata, che deve esistere (`404` altrimenti), e mai all'utenza delegata, né il suo flag `trusted`. Le operazioni senza `idA2A` nel path (ricerche e letture per avviso o IUV nella v2) restano riferite all'applicazione autenticata. L'header facoltativo `GOVPAY-ON-BEHALF-OF` indica l'operatore che ha richiesto l'operazione: serve solo alla tracciabilità, non conferisce autorizzazioni, ed è registrato come utente, nel giornale degli eventi e nel log delle richieste HTTP, solo se a inviarlo è un'utenza delegata. Nell'evento restano distinti il principal autenticato, l'`idA2A` del path e l'utente; nel log compaiono come `principal=`, `idA2A=` e `utente=`.
 - **ACL** (tabella `acl`, dirette sull'utenza o tramite i ruoli in `utenze.ruoli`): servizio `API Pendenze` con diritto `R` per le letture e `W` per le scritture; servizio `Configurazione e manutenzione` per gli endpoint `/admin/logging`.
-- **Domini e tipi pendenza**: nel caricamento di una pendenza con l'API v2, un'applicazione non `trusted` deve essere autorizzata sul dominio e sul tipo pendenza (`utenze_domini`, `utenze_tipo_vers`, o i flag "tutti" dell'utenza).
+- **Domini, unità operative e tipi pendenza**: le autorizzazioni sono quelle dell'utenza (`utenze_domini`, `utenze_tipo_vers`, o i flag `autorizzazione_domini_star` e `autorizzazione_tipi_vers_star`, ciascuno valido solo per il proprio ambito); il rifiuto è un `403`.
+  - Caricamento di una pendenza con l'API v2 (`PUT`): dominio e unità operativa della richiesta si verificano per tutte le applicazioni, `trusted` comprese. Con l'unità operativa indicata serve la riga sul dominio intero o su quella unità; se è omessa basta una riga su una qualsiasi unità del dominio. Sul tipo pendenza le applicazioni `trusted` sono esenti.
+  - `PATCH` di una pendenza con l'API v2: dominio e tipo pendenza di quella salvata si verificano per tutte le applicazioni, `trusted` comprese; per il dominio basta una riga su una qualsiasi sua unità operativa, che non è verificata.
+  - Nelle scritture della v3 dominio e unità operativa si verificano per tutte le applicazioni, `trusted` comprese. Una riga sul dominio autorizza tutte le sue unità operative, una riga su un'unità operativa solo quella. L'unità operativa è quella della posizione: in creazione, se omessa, è quella con codice `EC`; per le posizioni esistenti è quella salvata, e se assente equivale a `EC` (se il dominio non l'ha, serve l'autorizzazione sull'intero dominio).
+  - Il tipo pendenza si verifica su tutte le pendenze coinvolte, salvate e richieste; se anche una sola non è autorizzata la richiesta è rifiutata per intero. Un'applicazione `trusted` ne è esente nelle operazioni di creazione e aggiornamento dei dati, non nei cambi di stato:
+
+    | Operazione v3 | Pendenze coinvolte | `trusted` esente dal tipo |
+    |---|---|---|
+    | Creazione della posizione | quelle richieste | sì |
+    | Aggiunta di opzione, debitore o pendenza | quelle aggiunte | sì |
+    | `PUT` della pendenza | quella salvata e quella richiesta | sì |
+    | `PATCH` della posizione | tutte quelle della posizione | sì |
+    | `PATCH` del debitore | quelle del debitore | sì |
+    | Notifica SEND dell'opzione | quelle dell'opzione | sì |
+    | Annullamento e ripristino dell'opzione | quelle dell'opzione | no |
+    | Cancellazione del debitore | quelle del debitore | no |
 
 Gli errori sono restituiti in formato `application/problem+json`; gli errori della richiesta rilevati prima dell'operazione hanno il codice corrispondente (path inesistente `404`, metodo non ammesso `405` con l'header `Allow`, `Content-Type` non supportato `415`, parametro mancante o non valido `400`).
 
@@ -140,6 +158,14 @@ Con i default l'API v3 risponde su `/v3/...` e la v2 su `/v2/...`. Le due versio
 | `govpay.pendenze.v2.conversione-pagopa-v1.enable` | `PENDENZE_V2_CONVERSIONE_PAGOPA_V1_ENABLE` | `false` | Restituisce RPT e RT dei pagamenti più recenti (`ctReceipt`, `ctReceiptV2`) nel vecchio formato RPT/RT v1, per i client legati al formato storico. Con `false` sono restituite nel formato nativo |
 | `govpay.pendenze.v2.giorni-validita-pendenza-senza-data` | `PENDENZE_V2_GIORNI_VALIDITA_PENDENZA_SENZA_DATA` | - | Giorni di validità usati come scadenza quando una RPT viene ricostruita dalla RT e la pendenza non ha né data di validità né data di scadenza; senza valore la scadenza è il 31/12/2999 |
 
+### Scritture concorrenti
+
+Le scritture sulla stessa posizione debitoria sono eseguite una alla volta. Una richiesta che non ottiene la posizione entro l'attesa massima, o che incontra un conflitto di concorrenza, risponde `409` senza aver modificato nulla.
+
+| Proprietà | Variabile | Default | Descrizione |
+|-----------|-----------|---------|-------------|
+| `govpay.pendenze.attesa-massima-blocco` | `GOVPAY_PENDENZE_ATTESAMASSIMABLOCCO` | `5s` | Attesa massima di una posizione debitoria occupata da un'altra operazione |
+
 ### Server e API
 
 | Proprietà | Variabile | Default | Descrizione |
@@ -171,6 +197,12 @@ Proprietà di [govpay-common-auth](https://github.com/link-it/govpay-common-auth
 | `govpay.auth.public-chain.permit-all-paths[3].methods[0]` | `GET` | Metodo ammesso senza autenticazione |
 | `govpay.auth.public-chain.permit-all-paths[4].path` | `/actuator/health` | Stato del servizio |
 | `govpay.auth.public-chain.permit-all-paths[4].methods[0]` | `GET` | Metodo ammesso senza autenticazione |
+
+Delega a operare per conto di altre applicazioni:
+
+| Proprietà | Default | Descrizione |
+|-----------|---------|-------------|
+| `govpay.pendenze.delega.utenze[N]` | vuoto | Principal dell'utenza autenticata autorizzata a operare per conto di altre applicazioni (per esempio `govpay.pendenze.delega.utenze[0]=tracciati-batch`). Corrispondenza esatta, senza caratteri jolly; non è il codice applicazione né un `idA2A`. Con l'elenco vuoto nessuna delega è attiva |
 
 La libreria supporta altri metodi (LDAP, SSL, header, API key, OAuth2...), attivabili con `govpay.auth.<metodo>.enabled=true`: il servizio è pensato per il solo BASIC tra applicazioni e gli altri metodi non sono configurati né verificati.
 

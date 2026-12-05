@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -26,6 +25,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -52,10 +53,12 @@ import it.govpay.common.entity.TipoVersamentoEntity;
 import it.govpay.common.entity.TributoEntity;
 import it.govpay.common.repository.ApplicazioneRepository;
 import it.govpay.common.repository.DominioRepository;
+import it.govpay.common.repository.UnitaOperativaRepository;
 import it.govpay.common.repository.TipoTributoRepository;
 import it.govpay.common.repository.TipoVersamentoDominioRepository;
 import it.govpay.common.repository.TipoVersamentoRepository;
 import it.govpay.common.repository.TributoRepository;
+import it.govpay.pendenze.anagrafica.UnitaOperativaFixtures;
 import it.govpay.pendenze.identificativo.IdentificatorePosizioneDebitoria;
 import it.govpay.pendenze.model.StatoPendenza;
 import it.govpay.pendenze.repository.PosizioneDebitoriaRepository;
@@ -68,14 +71,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Verifica {@code GET /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/stampa}
+ * Verifica {@code POST /posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/stampa}
  * ({@code getStampaPosizioneDebitoria}, issue govpay-pendenze-api#5, §38
  * {@code proposta-modello-nativo-v3.md}) a livello di integrazione — stesso impianto di
  * {@code GetAvvisiDocumentoControllerTest} (contesto completo, H2, stub JDK {@link HttpServer}
  * di govpay-stampe). Le posizioni vengono create tramite {@code POST /posizioni-debitorie},
  * compreso il caso con più di un'{@code opzioniPagamento} nello stesso body (opzioni
  * alternative). Lo stub conserva l'ultimo payload ricevuto, per verificare
- * {@code full}/{@code instalments}/{@code options} effettivamente inviati.
+ * {@code full}/{@code instalments}/{@code reduced_payments} effettivamente inviati.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -156,6 +159,9 @@ class GetStampaPosizioneDebitoriaControllerTest {
     private DominioRepository dominioRepository;
 
     @Autowired
+    private UnitaOperativaRepository unitaOperativaRepository;
+
+    @Autowired
     private TipoVersamentoRepository tipoVersamentoRepository;
 
     @Autowired
@@ -184,7 +190,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
         utenza.setPrincipalOriginale(PRINCIPAL);
         utenza.setAbilitato(true);
         utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(PASSWORD));
         utenza = utenzaRepository.save(utenza);
 
@@ -210,6 +216,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
                 .scaricaFr(false)
                 .auxDigit(1)
                 .build());
+        UnitaOperativaFixtures.salvaEc(unitaOperativaRepository, dominio);
 
         TipoVersamentoEntity tipoVersamento = new TipoVersamentoEntity();
         tipoVersamento.setCodTipoVersamento("DIRITTI_SEGRETERIA");
@@ -250,6 +257,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
         tipoVersamentoRepository.deleteAll();
         tributoRepository.deleteAll();
         tipoTributoRepository.deleteAll();
+        unitaOperativaRepository.deleteAll();
         dominioRepository.deleteAll();
         applicazioneRepository.deleteAll();
         aclRepository.deleteAll();
@@ -261,7 +269,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void unaSolaOpzioneConUnaPendenza() throws Exception {
         String idPosizioneDebitoria = creaConUnaOpzione("pos-stampa-full", 1);
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION,
@@ -280,7 +288,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void payOnWebsiteLettoDalDominio() throws Exception {
         String idPosizioneDebitoria = creaConUnaOpzione("pos-stampa-sito", 1);
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
         assertFalse(ultimoPayload().get("creditor").get("pay_on_website").asBoolean());
 
@@ -288,7 +296,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
         dominio.setPagamentoSito(true);
         dominioRepository.save(dominio);
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
         assertTrue(ultimoPayload().get("creditor").get("pay_on_website").asBoolean());
     }
@@ -321,7 +329,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
         String idPosizioneDebitoria = IdentificatorePosizioneDebitoria.comporre(PRINCIPAL, ID_DOMINIO,
                 "pos-stampa-causale");
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
 
         JsonNode payload = ultimoPayload();
@@ -333,7 +341,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void unaSolaOpzioneConPiuRate() throws Exception {
         String idPosizioneDebitoria = creaConUnaOpzione("pos-stampa-instalments", 3);
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
 
         JsonNode payload = ultimoPayload();
@@ -343,21 +351,57 @@ class GetStampaPosizioneDebitoriaControllerTest {
     }
 
     @Test
-    @DisplayName("due opzioni alternative ancora disponibili: 200, un solo PDF con 'options' (2 elementi), "
-            + "nessun 'full'/'instalments' a livello di documento")
-    void dueOpzioniAlternativeDisponibili() throws Exception {
+    @DisplayName("rata unica e piano rateale ancora disponibili: 200, un solo PDF con 'full' e 'instalments', "
+            + "nessuna 'options'")
+    void rataUnicaEPianoRateale() throws Exception {
         String idPosizioneDebitoria = creaConDueOpzioniAlternative("pos-stampa-opzioni", 1, 2);
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
 
         JsonNode payload = ultimoPayload();
-        assertTrue(payload.get("full") == null || payload.get("full").isNull());
-        assertTrue(payload.get("instalments") == null || payload.get("instalments").isEmpty());
-        JsonNode options = payload.get("options");
-        assertEquals(2, options.size());
-        assertNotNull(options.get(0).get("full"));
-        assertEquals(2, options.get(1).get("instalments").size());
+        assertNotNull(payload.get("full"));
+        assertFalse(payload.get("full").isNull());
+        assertEquals(2, payload.get("instalments").size());
+        assertTrue(payload.get("options") == null || payload.get("options").isEmpty());
+    }
+
+    @Test
+    @DisplayName("una sola SOLUZIONE_UNICA con piu' pendenze: 422, non viene stampata come piano rateale")
+    void soluzioneUnicaConPiuPendenzeERifiutata() throws Exception {
+        String idPosizioneDebitoria = creaConUnaOpzione("pos-stampa-unica-multipla", 2, "SOLUZIONE_UNICA");
+
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.status").value(422));
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @Test
+    @DisplayName("piano rateale e rata unica in ordine inverso nel corpo di creazione: 200, stesso avviso")
+    void pianoRatealeERataUnicaInOrdineInverso() throws Exception {
+        String idPosizioneDebitoria = creaConDueOpzioniAlternative("pos-stampa-inverso", 3, 1);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk());
+
+        JsonNode payload = ultimoPayload();
+        assertFalse(payload.get("full").isNull());
+        assertEquals(3, payload.get("instalments").size());
+    }
+
+    @Test
+    @DisplayName("due piani rateali, o due rate uniche: 422, nessuna chiamata a govpay-stampe")
+    void altreCombinazioniDiOpzioniSonoRifiutate() throws Exception {
+        mockMvc.perform(post(PATH, PRINCIPAL, creaConDueOpzioniAlternative("pos-stampa-due-piani", 2, 3))
+                        .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.status").value(422));
+        mockMvc.perform(post(PATH, PRINCIPAL, creaConDueOpzioniAlternative("pos-stampa-due-uniche", 1, 1))
+                        .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.status").value(422));
+        assertEquals(0, CHIAMATE.get());
     }
 
     @Test
@@ -370,7 +414,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
         posizioneDebitoriaService.registraEsitoPendenza(PRINCIPAL, "pos-stampa-annullata-A-r1",
                 StatoPendenza.ESEGUITO);
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
 
         JsonNode payload = ultimoPayload();
@@ -385,7 +429,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void coppiaEntroOltreProduceReducedPaymentsSuUnaSolaPagina() throws Exception {
         String idPosizioneDebitoria = creaConEntroEOltre("pos-stampa-soglie");
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
 
         JsonNode payload = ultimoPayload();
@@ -403,7 +447,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void coppiaRidottoScontatoChiamaCdsViolation() throws Exception {
         String idPosizioneDebitoria = creaConRidottoEScontato("pos-stampa-cds");
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk());
 
         assertEquals("/cds_violation", ULTIMO_PATH.get());
@@ -418,7 +462,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
         String idPosizioneDebitoria = creaConUnaOpzione("pos-stampa-422", 1);
         posizioneDebitoriaService.registraEsitoPendenza(PRINCIPAL, "pos-stampa-422-r1", StatoPendenza.ESEGUITO);
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(content().contentType(MediaType.valueOf("application/problem+json;charset=UTF-8")))
                 .andExpect(jsonPath("$.status").value(422));
@@ -428,7 +472,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     @Test
     @DisplayName("posizione debitoria inesistente: 404")
     void posizioneInesistente404() throws Exception {
-        mockMvc.perform(get(PATH, PRINCIPAL,
+        mockMvc.perform(post(PATH, PRINCIPAL,
                         IdentificatorePosizioneDebitoria.comporre(PRINCIPAL, ID_DOMINIO, "non-esiste"))
                         .accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isNotFound());
@@ -439,7 +483,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void acceptNonPdf406() throws Exception {
         String idPosizioneDebitoria = creaConUnaOpzione("pos-stampa-406", 1);
 
-        mockMvc.perform(get(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_JSON))
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotAcceptable());
         assertEquals(0, CHIAMATE.get());
     }
@@ -471,7 +515,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
                         .content(body))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(get(PATH, PRINCIPAL,
+        mockMvc.perform(post(PATH, PRINCIPAL,
                         IdentificatorePosizioneDebitoria.comporre(PRINCIPAL, ID_DOMINIO, "pos-stampa-mbt"))
                         .accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isUnprocessableContent())
@@ -505,7 +549,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
                         .content(body))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(get(PATH, PRINCIPAL,
+        mockMvc.perform(post(PATH, PRINCIPAL,
                         IdentificatorePosizioneDebitoria.comporre(PRINCIPAL, ID_DOMINIO, "pos-stampa-no-anagrafica"))
                         .accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isUnprocessableContent())
@@ -514,6 +558,10 @@ class GetStampaPosizioneDebitoriaControllerTest {
 
     /** Un'unica opzione {@code SOLUZIONE_UNICA}/piano rateale con {@code numeroRate} pendenze. */
     private String creaConUnaOpzione(String codDocumento, int numeroRate) throws Exception {
+        return creaConUnaOpzione(codDocumento, numeroRate, numeroRate > 1 ? "PIANO_RATEALE" : "SOLUZIONE_UNICA");
+    }
+
+    private String creaConUnaOpzione(String codDocumento, int numeroRate, String tipologia) throws Exception {
         StringBuilder pendenze = new StringBuilder();
         for (int i = 1; i <= numeroRate; i++) {
             if (i > 1) {
@@ -539,8 +587,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
                   "debitori": [ { "soggetto": { "tipo": "F", "identificativo": "FRRPLA90C41H501Y", "anagrafica": "Paola Ferrari" },
                                   "opzioniPagamento": [ { "tipologia": "%s", "pendenze": [ %s ] } ] } ]
                 }
-                """.formatted(codDocumento, ID_DOMINIO, numeroRate > 1 ? "PIANO_RATEALE" : "SOLUZIONE_UNICA",
-                pendenze);
+                """.formatted(codDocumento, ID_DOMINIO, tipologia, pendenze);
 
         mockMvc.perform(post("/posizioni-debitorie/{idA2A}", PRINCIPAL)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -693,7 +740,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void piuDebitoriSenzaIdDebitoreRestituisce400() throws Exception {
         String id = creaConDueDebitori("pos-stampa-due-senza-id");
 
-        mockMvc.perform(get(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF))
+        mockMvc.perform(post(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isBadRequest());
         assertEquals(0, CHIAMATE.get());
     }
@@ -703,7 +750,7 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void piuDebitoriConIdDebitoreStampaSoloQuelDebitore() throws Exception {
         String id = creaConDueDebitori("pos-stampa-due-con-id");
 
-        mockMvc.perform(get(PATH, PRINCIPAL, id).queryParam("idDebitore", "bnclra85m41f205z")
+        mockMvc.perform(post(PATH, PRINCIPAL, id).queryParam("idDebitore", "bnclra85m41f205z")
                         .accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isOk())
                 .andExpect(content().bytes(FINTO_PDF));
@@ -718,8 +765,171 @@ class GetStampaPosizioneDebitoriaControllerTest {
     void idDebitoreSconosciutoRestituisce404() throws Exception {
         String id = creaConDueDebitori("pos-stampa-due-sconosciuto");
 
-        mockMvc.perform(get(PATH, PRINCIPAL, id).queryParam("idDebitore", "RSSMRA80A01H501U")
+        mockMvc.perform(post(PATH, PRINCIPAL, id).queryParam("idDebitore", "RSSMRA80A01H501U")
                         .accept(MediaType.APPLICATION_PDF))
                 .andExpect(status().isNotFound());
+    }
+
+    // ── Personalizzazione dell'avviso ────────────────────────────────────────────────
+
+    private static final String PERSONALIZZAZIONE = """
+            { "linguaSecondaria": "de", "causaleTradotta": "Titel",
+              "informativaImporto": "Testo italiano", "informativaImportoTradotta": "Deutscher Text" }
+            """;
+
+    private JsonNode stampaConCorpo(String idPosizioneDebitoria, String corpo) throws Exception {
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(FINTO_PDF));
+        return ultimoPayload();
+    }
+
+    private static void verificaPersonalizzazione(JsonNode payload) {
+        assertEquals("Testo italiano", payload.get("informativa_importo").asString());
+        JsonNode secondaLingua = payload.get("second_language");
+        assertTrue(secondaLingua.get("bilinguism").asBoolean());
+        assertEquals("de", secondaLingua.get("language").asString().toLowerCase());
+        assertEquals("Titel", secondaLingua.get("title").asString());
+        assertEquals("Deutscher Text", secondaLingua.get("informativa_importo").asString());
+    }
+
+    @Test
+    @DisplayName("personalizzazione inviata nell'avviso a rata unica; il titolo italiano resta la descrizione")
+    void personalizzazioneNellAvvisoARataUnica() throws Exception {
+        JsonNode payload = stampaConCorpo(creaConUnaOpzione("pos-lingua-full", 1), PERSONALIZZAZIONE);
+
+        assertFalse(payload.get("full").isNull());
+        assertEquals("test stampa posizione", payload.get("title").asString());
+        verificaPersonalizzazione(payload);
+    }
+
+    @Test
+    @DisplayName("personalizzazione inviata nell'avviso a rate")
+    void personalizzazioneNellAvvisoARate() throws Exception {
+        JsonNode payload = stampaConCorpo(creaConUnaOpzione("pos-lingua-rate", 3), PERSONALIZZAZIONE);
+
+        assertEquals(3, payload.get("instalments").size());
+        verificaPersonalizzazione(payload);
+    }
+
+    @Test
+    @DisplayName("personalizzazione inviata nell'avviso con rata unica e piano rateale")
+    void personalizzazioneNellAvvisoConUnicaERate() throws Exception {
+        JsonNode payload = stampaConCorpo(creaConDueOpzioniAlternative("pos-lingua-opzioni", 1, 2),
+                PERSONALIZZAZIONE);
+
+        assertEquals(2, payload.get("instalments").size());
+        verificaPersonalizzazione(payload);
+    }
+
+    @Test
+    @DisplayName("personalizzazione inviata nell'avviso con soglie")
+    void personalizzazioneNellAvvisoConSoglie() throws Exception {
+        JsonNode payload = stampaConCorpo(creaConEntroEOltre("pos-lingua-soglie"), PERSONALIZZAZIONE);
+
+        assertEquals(2, payload.get("reduced_payments").size());
+        verificaPersonalizzazione(payload);
+    }
+
+    @Test
+    @DisplayName("violazione CdS: inviate lingua secondaria e causale tradotta, non la nota sull'importo")
+    void personalizzazioneNellAvvisoCds() throws Exception {
+        JsonNode payload = stampaConCorpo(creaConRidottoEScontato("pos-lingua-cds"), PERSONALIZZAZIONE);
+
+        assertEquals("/cds_violation", ULTIMO_PATH.get());
+        assertEquals("Titel", payload.get("second_language").get("title").asString());
+        assertAssenteONullo(payload.get("informativa_importo"));
+        assertAssenteONullo(payload.get("second_language").get("informativa_importo"));
+    }
+
+    @Test
+    @DisplayName("sola informativaImporto: avviso in italiano con la nota personalizzata")
+    void soloInformativaImportoSenzaSecondaLingua() throws Exception {
+        JsonNode payload = stampaConCorpo(creaConUnaOpzione("pos-lingua-informativa", 1),
+                "{ \"informativaImporto\": \"Testo italiano\" }");
+
+        assertEquals("Testo italiano", payload.get("informativa_importo").asString());
+        assertAssenteONullo(payload.get("second_language"));
+    }
+
+    @Test
+    @DisplayName("senza corpo: avviso solo in italiano, senza nota personalizzata")
+    void senzaCorpoAvvisoInItaliano() throws Exception {
+        String id = creaConUnaOpzione("pos-lingua-nessuna", 1);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk());
+
+        assertAssenteONullo(ultimoPayload().get("second_language"));
+        assertAssenteONullo(ultimoPayload().get("informativa_importo"));
+    }
+
+    @Test
+    @DisplayName("linguaSecondaria senza causaleTradotta: 400, senza chiamare govpay-stampe")
+    void linguaSenzaCausaleTradotta400() throws Exception {
+        String id = creaConUnaOpzione("pos-lingua-400", 1);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"linguaSecondaria\": \"de\" }"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "   " })
+    @DisplayName("causaleTradotta vuota o di soli spazi con linguaSecondaria: 400, senza chiamare govpay-stampe")
+    void causaleTradottaVuota400(String causaleTradotta) throws Exception {
+        String id = creaConUnaOpzione("pos-lingua-vuota", 1);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"linguaSecondaria\": \"de\", \"causaleTradotta\": \"" + causaleTradotta + "\" }"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @Test
+    @DisplayName("informativaImporto oltre 255 caratteri: 400, senza chiamare govpay-stampe")
+    void informativaImportoTroppoLunga400() throws Exception {
+        String id = creaConUnaOpzione("pos-lingua-lunga", 1);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"informativaImporto\": \"" + "x".repeat(256) + "\" }"))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @Test
+    @DisplayName("piu' debitori: idDebitore sceglie il debitore, il corpo personalizza il suo avviso")
+    void personalizzazioneConPiuDebitori() throws Exception {
+        String id = creaConDueDebitori("pos-lingua-due");
+
+        mockMvc.perform(post(PATH, PRINCIPAL, id).queryParam("idDebitore", "BNCLRA85M41F205Z")
+                        .accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON).content(PERSONALIZZAZIONE))
+                .andExpect(status().isOk());
+
+        assertEquals("BNCLRA85M41F205Z", ultimoPayload().get("debtor").get("fiscal_code").asString());
+        verificaPersonalizzazione(ultimoPayload());
+    }
+
+    @Test
+    @DisplayName("GET sulla stampa della posizione: metodo non ammesso")
+    void getNonAmmesso() throws Exception {
+        String id = creaConUnaOpzione("pos-lingua-get", 1);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isMethodNotAllowed());
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    private static void assertAssenteONullo(JsonNode nodo) {
+        assertTrue(nodo == null || nodo.isNull());
     }
 }

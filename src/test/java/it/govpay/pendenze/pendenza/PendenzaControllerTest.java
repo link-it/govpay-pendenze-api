@@ -14,6 +14,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -41,6 +43,8 @@ import it.govpay.common.repository.TipoTributoRepository;
 import it.govpay.common.repository.TipoVersamentoDominioRepository;
 import it.govpay.common.repository.TipoVersamentoRepository;
 import it.govpay.common.repository.TributoRepository;
+import it.govpay.common.repository.UnitaOperativaRepository;
+import it.govpay.pendenze.anagrafica.UnitaOperativaFixtures;
 import it.govpay.pendenze.entity.FlussoRendicontazione;
 import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.pendenze.entity.Rendicontazione;
@@ -106,6 +110,9 @@ class PendenzaControllerTest {
 
     @Autowired
     private DominioRepository dominioRepository;
+
+    @Autowired
+    private UnitaOperativaRepository unitaOperativaRepository;
 
     @Autowired
     private TipoVersamentoRepository tipoVersamentoRepository;
@@ -187,7 +194,7 @@ class PendenzaControllerTest {
     }
 
     private DominioEntity creaDominio(String codDominio, String ragioneSociale) {
-        return dominioRepository.save(DominioEntity.builder()
+        DominioEntity dominio = dominioRepository.save(DominioEntity.builder()
                 .codDominio(codDominio)
                 .ragioneSociale(ragioneSociale)
                 .abilitato(true)
@@ -195,6 +202,8 @@ class PendenzaControllerTest {
                 .scaricaFr(false)
                 .auxDigit(1)
                 .build());
+        UnitaOperativaFixtures.salvaEc(unitaOperativaRepository, dominio);
+        return dominio;
     }
 
     /**
@@ -228,6 +237,7 @@ class PendenzaControllerTest {
         tipoVersamentoRepository.deleteAll();
         tributoRepository.deleteAll();
         tipoTributoRepository.deleteAll();
+        unitaOperativaRepository.deleteAll();
         dominioRepository.deleteAll();
         applicazioneRepository.deleteAll();
         aclRepository.deleteAll();
@@ -245,7 +255,7 @@ class PendenzaControllerTest {
         utenza.setPrincipalOriginale(principal);
         utenza.setAbilitato(true);
         utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(password));
         utenza = utenzaRepository.save(utenza);
 
@@ -1561,6 +1571,21 @@ class PendenzaControllerTest {
                         .content("""
                                 { "linguaSecondaria": "en" }
                                 """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "   " })
+    @DisplayName("POST /pendenze/{idA2A}/{idPendenza}/stampa restituisce 400 se causaleTradotta e' vuota o di "
+            + "soli spazi con linguaSecondaria specificato")
+    void getStampaPendenzaPdfRestituisce400SeCausaleTradottaVuota(String causaleTradotta) throws Exception {
+        creaPosizioneConPendenza("pos-stampa-vuota", "12345678901", "pend-stampa-vuota");
+
+        mockMvc.perform(post("/pendenze/{idA2A}/{idPendenza}/stampa", "A2A-TEST", "pend-stampa-vuota")
+                        .accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"linguaSecondaria\": \"en\", \"causaleTradotta\": \"" + causaleTradotta + "\" }"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
     }
