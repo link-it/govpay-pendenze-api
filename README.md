@@ -158,6 +158,14 @@ Con i default l'API v3 risponde su `/v3/...` e la v2 su `/v2/...`. Le due versio
 | `govpay.pendenze.v2.conversione-pagopa-v1.enable` | `PENDENZE_V2_CONVERSIONE_PAGOPA_V1_ENABLE` | `false` | Restituisce RPT e RT dei pagamenti più recenti (`ctReceipt`, `ctReceiptV2`) nel vecchio formato RPT/RT v1, per i client legati al formato storico. Con `false` sono restituite nel formato nativo |
 | `govpay.pendenze.v2.giorni-validita-pendenza-senza-data` | `PENDENZE_V2_GIORNI_VALIDITA_PENDENZA_SENZA_DATA` | - | Giorni di validità usati come scadenza quando una RPT viene ricostruita dalla RT e la pendenza non ha né data di validità né data di scadenza; senza valore la scadenza è il 31/12/2999 |
 
+### Scritture concorrenti
+
+Le scritture sulla stessa posizione debitoria sono eseguite una alla volta. Una richiesta che non ottiene la posizione entro l'attesa massima, o che incontra un conflitto di concorrenza, risponde `409` senza aver modificato nulla.
+
+| Proprietà | Variabile | Default | Descrizione |
+|-----------|-----------|---------|-------------|
+| `govpay.pendenze.attesa-massima-blocco` | `GOVPAY_PENDENZE_ATTESAMASSIMABLOCCO` | `5s` | Attesa massima di una posizione debitoria occupata da un'altra operazione |
+
 ### Server e API
 
 | Proprietà | Variabile | Default | Descrizione |

@@ -9,6 +9,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -59,6 +60,20 @@ class ProblemExceptionHandlerTest {
         assertThat(risposta.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(risposta.getBody().getStatus()).isEqualTo(409);
         assertThat(risposta.getBody().getDetail()).contains("modificata concorrentemente");
+    }
+
+    @Test
+    @DisplayName("un fallimento di blocco sul database (attesa scaduta o deadlock) diventa 409, non 500")
+    void fallimentoDiBloccoDiventa409() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getMethod()).thenReturn("PUT");
+        when(request.getRequestURI()).thenReturn("/pendenze/A2A-TEST/pendenza-1");
+
+        ResponseEntity<Problem> risposta = handler.handleOptimisticLockingFailure(
+                new CannotAcquireLockException("deadlock simulato"), request);
+
+        assertThat(risposta.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(risposta.getBody().getDetail()).doesNotContain("deadlock simulato");
     }
 
     @Test

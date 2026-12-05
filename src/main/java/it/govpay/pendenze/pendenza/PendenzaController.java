@@ -128,6 +128,7 @@ public class PendenzaController implements PendenzeApi {
         if (nuovaPendenza == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        posizioneDebitoriaService.bloccaPosizioneDellaPendenza(idA2A, idPendenza);
         var pendenza = posizioneDebitoriaService.trovaPendenzaPerIdentificativo(idA2A, idPendenza)
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza ["
                         + idPendenza + "] per idA2A [" + idA2A + "]"));

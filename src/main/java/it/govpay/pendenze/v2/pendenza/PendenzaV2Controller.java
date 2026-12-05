@@ -810,6 +810,9 @@ public class PendenzaV2Controller implements PendenzeApi {
         ApplicazioneEntity applicazione = nuovaPendenzaMapper.risolviApplicazione(idA2A);
         autorizzazionePendenzaV2.verificaPut(applicazione, nuovaPendenza.getIdDominio(),
                 nuovaPendenza.getIdUnitaOperativa());
+        if (!posizioneDebitoriaService.bloccaPosizioneDellaPendenza(idA2A, idPendenza)) {
+            nuovaPendenzaMapper.bloccaPosizioneDelDocumento(applicazione, nuovaPendenza);
+        }
         Optional<Pendenza> esistente = pendenzaRepository
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(applicazione.getId(), idPendenza);
 
@@ -906,6 +909,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         }
 
         ApplicazioneEntity applicazione = nuovaPendenzaMapper.risolviApplicazione(idA2A);
+        posizioneDebitoriaService.bloccaPosizioneDellaPendenza(idA2A, idPendenza);
         Pendenza pendenza = pendenzaRepository
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(applicazione.getId(), idPendenza)
                 .orElseThrow(() -> new RisorsaAssenteException("nessuna pendenza con idPendenza [" + idPendenza

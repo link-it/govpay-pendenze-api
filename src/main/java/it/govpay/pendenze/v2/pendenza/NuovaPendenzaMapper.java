@@ -282,6 +282,19 @@ public class NuovaPendenzaMapper {
     }
 
     /**
+     * Blocca la posizione del documento indicato nella richiesta, se esiste gia'. Senza documento,
+     * o con documento o dominio non ancora censiti, non c'e' nulla da bloccare.
+     */
+    void bloccaPosizioneDelDocumento(ApplicazioneEntity applicazione, NuovaPendenza dto) {
+        NuovoDocumento documento = dto.getDocumento();
+        if (documento == null || documento.getIdentificativo() == null) {
+            return;
+        }
+        dominioRepository.findByCodDominio(dto.getIdDominio()).ifPresent(dominio -> posizioneDebitoriaService
+                .bloccaPosizione(applicazione.getId(), dominio.getId(), documento.getIdentificativo()));
+    }
+
+    /**
      * {@code documento.descrizione} se {@code documento} e' presente, altrimenti {@code causale}
      * — 'documenti.descrizione' e' {@code NOT NULL} nello schema, e {@code causale} e' sempre
      * obbligatoria su {@code NuovaPendenza}, quindi garantisce sempre un valore.
