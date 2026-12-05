@@ -7,7 +7,9 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -232,7 +234,9 @@ public class ProblemExceptionHandler {
     }
 
     /**
-     * Rete di sicurezza al confine REST per {@code attiva}/{@code annulla}
+     * Fallimenti per blocco (attesa scaduta o deadlock) sollevati dal database: 409.
+     *
+     * <p>Rete di sicurezza al confine REST per {@code attiva}/{@code annulla}
      * (govpay-common-pendenze): a differenza di
      * {@code aggiungiOpzionePagamento}/{@code aggiorna}, questi due metodi non passano da
      * {@code saveAndFlush} con un {@code catch} dedicato — lanciano
@@ -250,8 +254,8 @@ public class ProblemExceptionHandler {
      * rieseguire l'intera transazione applicativa, con un numero limitato di tentativi
      * (retry-and-reread), non limitarsi a propagare un 409 a chi non può interpretarlo.</p>
      */
-    @ExceptionHandler(OptimisticLockingFailureException.class)
-    public ResponseEntity<Problem> handleOptimisticLockingFailure(OptimisticLockingFailureException ex,
+    @ExceptionHandler({ OptimisticLockingFailureException.class, PessimisticLockingFailureException.class })
+    public ResponseEntity<Problem> handleOptimisticLockingFailure(ConcurrencyFailureException ex,
             HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, "La risorsa e' stata modificata concorrentemente: riprovare.", request,
                 ex);

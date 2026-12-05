@@ -352,6 +352,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
         if (patchOp == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        posizioneDebitoriaService.bloccaPosizione(idA2A, idPosizioneDebitoria);
         var comando = mapper.toAggiornamentoPosizione(patchOp);
         PosizioneDebitoria posizione = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria);
         autorizzazioneAmbiti.verificaPendenze(applicazione, pendenze(posizione.getPdDebitoriInclusiRimossi().stream()
@@ -382,6 +383,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
         if (nuovaOpzionePagamentoDebitore == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        posizioneDebitoriaService.bloccaPosizione(idA2A, idPosizioneDebitoria);
         Long idDominio = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria).getIdDominio();
         List<it.govpay.pendenze.entity.OpzionePagamento> create = posizioneDebitoriaService
                 .aggiungiOpzionePagamento(idA2A, idPosizioneDebitoria,
@@ -402,6 +404,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
         if (nuovoDebitorePosizione == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        posizioneDebitoriaService.bloccaPosizione(idA2A, idPosizioneDebitoria);
         Long idDominio = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria).getIdDominio();
         it.govpay.pendenze.entity.PdDebitore creato = posizioneDebitoriaService.aggiungiDebitore(idA2A,
                 idPosizioneDebitoria, mapper.toDatiPdDebitore(idA2A, idDominio, nuovoDebitorePosizione));
@@ -418,6 +421,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
         if (patchOp == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        posizioneDebitoriaService.bloccaPosizione(idA2A, idPosizioneDebitoria);
         var comando = mapper.toAggiornamentoDebitore(patchOp);
         verificaDebitore(applicazione, idA2A, idPosizioneDebitoria, identificativoDebitore,
                 NaturaOperazione.CREAZIONE_O_AGGIORNAMENTO_DATI);
@@ -432,6 +436,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     public ResponseEntity<Void> deleteDebitore(String idA2A, String idPosizioneDebitoria,
             String identificativoDebitore) {
         ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        posizioneDebitoriaService.bloccaPosizione(idA2A, idPosizioneDebitoria);
         verificaDebitore(applicazione, idA2A, idPosizioneDebitoria, identificativoDebitore,
                 NaturaOperazione.CAMBIO_DI_STATO);
         posizioneDebitoriaService.rimuoviDebitore(idA2A, idPosizioneDebitoria, identificativoDebitore);
@@ -454,6 +459,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
         if (nuovaPendenza == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
+        posizioneDebitoriaService.bloccaPosizione(idA2A, idPosizioneDebitoria);
         PosizioneDebitoria posizione = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria);
         opzione(posizione, idPosizioneDebitoria, idOpzionePagamento);
         it.govpay.pendenze.entity.Pendenza creata = posizioneDebitoriaService.aggiungiPendenza(idA2A,
@@ -480,6 +486,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
     public ResponseEntity<Void> updateOpzionePagamento(String idA2A, String idPosizioneDebitoria,
             java.util.UUID idOpzionePagamento, List<PatchOp> patchOp) {
         ApplicazioneEntity applicazione = autorizzazioneApplicazione.autorizzaScrittura(idA2A);
+        posizioneDebitoriaService.bloccaPosizione(idA2A, idPosizioneDebitoria);
         PosizioneDebitoriaMapper.PatchOpzione modifica = mapper.toPatchOpzione(patchOp);
         PosizioneDebitoria posizione = posizioneAutorizzata(applicazione, idA2A, idPosizioneDebitoria);
         autorizzazioneAmbiti.verificaPendenze(applicazione,
