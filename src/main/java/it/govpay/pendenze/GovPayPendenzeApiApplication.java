@@ -1,6 +1,7 @@
 package it.govpay.pendenze;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,6 +42,7 @@ import it.govpay.common.repository.DominioLogoRepository;
 import it.govpay.common.repository.DominioRepository;
 import it.govpay.common.repository.IntermediarioRepository;
 import it.govpay.common.repository.StazioneRepository;
+import it.govpay.common.utils.DateTimePatterns;
 
 /**
  * Repository scan esteso a {@code it.govpay.common.repository}, ma con
@@ -164,12 +166,13 @@ public class GovPayPendenzeApiApplication extends SpringBootServletInitializer {
     }
 
     /**
-     * Orologio di sistema, iniettato dove serve "adesso" a livello di questo servizio
-     * (distinto dal {@code pendenzeClock} di govpay-common-pendenze, che governa gli
-     * istanti persistiti dalla libreria). Sostituibile nei test per fissare il tempo.
+     * Orologio di sistema nel fuso {@value DateTimePatterns#DEFAULT_TIME_ZONE}, iniettato dove serve
+     * "adesso" e dai servizi di govpay-common-pendenze, che per questo non registrano un clock
+     * proprio ({@code pendenzeClock} e' {@code @ConditionalOnMissingBean}). Sostituibile nei test
+     * per fissare il tempo.
      */
     @Bean
     public Clock clock() {
-        return Clock.systemDefaultZone();
+        return Clock.system(ZoneId.of(DateTimePatterns.DEFAULT_TIME_ZONE));
     }
 }
