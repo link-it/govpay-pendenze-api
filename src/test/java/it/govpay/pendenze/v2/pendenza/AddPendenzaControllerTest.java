@@ -961,17 +961,122 @@ class AddPendenzaControllerTest {
     }
 
     @Test
-    @DisplayName("mismatch di tipologia (documento SOLUZIONE_UNICA, poi chiamata con rata): 400")
-    void mismatchTipologiaRestituisce400() throws Exception {
-        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-mis-1")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(corpoConDocumentoSenzaRata("prima pendenza", 10.00, "voce-mis-1", "DOC-MIS-1")))
+    @DisplayName("documento a soluzione unica: la rata 1 crea il piano rateale alternativo e la rata 2 vi si accoda")
+    void pianoRatealeAggiuntoAllaSoluzioneUnica() throws Exception {
+        putPendenza("pend-alt-1u", corpoConDocumentoSenzaRata("unica", 20.00, "voce-alt-1u", "DOC-ALT-1"))
+                .andExpect(status().isCreated());
+        putPendenza("pend-alt-1a", corpoConDocumento("rata 1", 10.00, "voce-alt-1a", "DOC-ALT-1", 1))
+                .andExpect(status().isCreated());
+        putPendenza("pend-alt-1b", corpoConDocumento("rata 2", 10.00, "voce-alt-1b", "DOC-ALT-1", 2))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", PRINCIPAL, "pend-mis-2")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(corpoConDocumento("seconda pendenza con rata", 10.00, "voce-mis-2", "DOC-MIS-1", 1)))
+        verificaOpzioni("DOC-ALT-1", java.util.Map.of(TipologiaOpzionePagamento.SOLUZIONE_UNICA, 1,
+                TipologiaOpzionePagamento.PIANO_RATEALE, 2));
+    }
+
+    @Test
+    @DisplayName("documento con piano rateale: una pendenza senza rata crea la soluzione unica alternativa")
+    void soluzioneUnicaAggiuntaAlPianoRateale() throws Exception {
+        putPendenza("pend-alt-2a", corpoConDocumento("rata 1", 10.00, "voce-alt-2a", "DOC-ALT-2", 1))
+                .andExpect(status().isCreated());
+        putPendenza("pend-alt-2b", corpoConDocumento("rata 2", 10.00, "voce-alt-2b", "DOC-ALT-2", 2))
+                .andExpect(status().isCreated());
+        putPendenza("pend-alt-2u", corpoConDocumentoSenzaRata("unica", 20.00, "voce-alt-2u", "DOC-ALT-2"))
+                .andExpect(status().isCreated());
+
+        verificaOpzioni("DOC-ALT-2", java.util.Map.of(TipologiaOpzionePagamento.SOLUZIONE_UNICA, 1,
+                TipologiaOpzionePagamento.PIANO_RATEALE, 2));
+    }
+
+    @Test
+    @DisplayName("piano rateale aggiunto a un documento esistente: la prima rata deve essere 1 (400)")
+    void pianoRatealeAggiuntoCheNonParteDaUnoRestituisce400() throws Exception {
+        putPendenza("pend-alt-3u", corpoConDocumentoSenzaRata("unica", 20.00, "voce-alt-3u", "DOC-ALT-3"))
+                .andExpect(status().isCreated());
+
+        putPendenza("pend-alt-3b", corpoConDocumento("rata 2", 10.00, "voce-alt-3b", "DOC-ALT-3", 2))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString(
+                        "documento.rata [2] non valida: per un piano rateale nuovo la prima rata deve essere 1")));
+
+        verificaOpzioni("DOC-ALT-3", java.util.Map.of(TipologiaOpzionePagamento.SOLUZIONE_UNICA, 1));
+    }
+
+    @Test
+    @DisplayName("soglie insieme a soluzione unica o piano rateale: 400, in entrambi gli ordini")
+    void soglieMisteAUnicaORateRestituisce400() throws Exception {
+        putPendenza("pend-alt-4u", corpoConDocumentoSenzaRata("unica", 20.00, "voce-alt-4u", "DOC-ALT-4"))
+                .andExpect(status().isCreated());
+        putPendenza("pend-alt-4s", corpoConSoglia("ridotta", 10.00, "voce-alt-4s", "DOC-ALT-4", "ENTRO", 5))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("ne' una a cui affiancarla")));
+
+        putPendenza("pend-alt-5s", corpoConSoglia("ridotta", 10.00, "voce-alt-5s", "DOC-ALT-5", "ENTRO", 5))
+                .andExpect(status().isCreated());
+        putPendenza("pend-alt-5u", corpoConDocumentoSenzaRata("unica", 20.00, "voce-alt-5u", "DOC-ALT-5"))
                 .andExpect(status().isBadRequest());
+        putPendenza("pend-alt-5r", corpoConDocumento("rata 1", 10.00, "voce-alt-5r", "DOC-ALT-5", 1))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("soluzione unica pagata: l'aggiunta del piano rateale e' rifiutata (409)")
+    void pianoDopoIlPagamentoDellaSoluzioneUnicaRestituisce409() throws Exception {
+        putPendenza("pend-alt-6u", corpoConDocumentoSenzaRata("unica", 20.00, "voce-alt-6u", "DOC-ALT-6"))
+                .andExpect(status().isCreated());
+        registraPagamento("pend-alt-6u");
+
+        putPendenza("pend-alt-6a", corpoConDocumento("rata 1", 10.00, "voce-alt-6a", "DOC-ALT-6", 1))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("ATTIVATA")));
+    }
+
+    @Test
+    @DisplayName("prima rata pagata: l'aggiunta della soluzione unica e' rifiutata (409)")
+    void soluzioneUnicaDopoIlPagamentoDiUnaRataRestituisce409() throws Exception {
+        putPendenza("pend-alt-7a", corpoConDocumento("rata 1", 10.00, "voce-alt-7a", "DOC-ALT-7", 1))
+                .andExpect(status().isCreated());
+        registraPagamento("pend-alt-7a");
+
+        putPendenza("pend-alt-7u", corpoConDocumentoSenzaRata("unica", 20.00, "voce-alt-7u", "DOC-ALT-7"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("ATTIVATA")));
+    }
+
+    @Test
+    @DisplayName("il pagamento di un'alternativa annulla l'altra opzione e le sue pendenze")
+    void pagamentoDiUnAlternativaAnnullaLAltra() throws Exception {
+        putPendenza("pend-alt-8u", corpoConDocumentoSenzaRata("unica", 20.00, "voce-alt-8u", "DOC-ALT-8"))
+                .andExpect(status().isCreated());
+        putPendenza("pend-alt-8a", corpoConDocumento("rata 1", 10.00, "voce-alt-8a", "DOC-ALT-8", 1))
+                .andExpect(status().isCreated());
+
+        registraPagamento("pend-alt-8a");
+
+        inTransazioneDiLettura(() -> {
+            org.junit.jupiter.api.Assertions.assertEquals(StatoPendenza.ANNULLATO, pendenzaRepository
+                    .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(idApplicazione, "pend-alt-8u")
+                    .orElseThrow().getStato());
+            return null;
+        });
+    }
+
+    private void registraPagamento(String idPendenza) {
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(
+                stato -> posizioneDebitoriaService.registraEsitoPendenza(PRINCIPAL, idPendenza, StatoPendenza.ESEGUITO));
+    }
+
+    private void verificaOpzioni(String codDocumento,
+            java.util.Map<TipologiaOpzionePagamento, Integer> pendenzePerTipologia) {
+        inTransazioneDiLettura(() -> {
+            PosizioneDebitoria posizione = posizioneDebitoriaRepository
+                    .findByIdApplicazioneAndIdDominioAndCodDocumento(idApplicazione, idDominio, codDocumento)
+                    .orElseThrow();
+            org.junit.jupiter.api.Assertions.assertEquals(pendenzePerTipologia, posizione.getOpzioniPagamento().stream()
+                    .collect(java.util.stream.Collectors.toMap(OpzionePagamento::getTipologia,
+                            o -> o.getPendenze().size())));
+            return null;
+        });
     }
 
     @Test
@@ -1795,6 +1900,18 @@ class AddPendenzaControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(corpoConSoglia("oltre", 100.00, "DOC-DUE-DEB-3-m-vo", "DOC-DUE-DEB-3", "OLTRE", 5)))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("documento con due debitori a piano rateale: la soluzione unica alternativa non si aggiunge dal "
+            + "wrapper v2 (400)")
+    void soluzioneUnicaSuDocumentoMultiDebitoreRestituisce400() throws Exception {
+        creaDocumentoV3ConDueDebitori("DOC-DUE-DEB-4", "PIANO_RATEALE", "");
+
+        putPendenza("DOC-DUE-DEB-4-m-u", corpoConDocumentoSenzaRata("unica", 20.00, "DOC-DUE-DEB-4-m-vu",
+                "DOC-DUE-DEB-4"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("ha piu' debitori")));
     }
 
     @Test
