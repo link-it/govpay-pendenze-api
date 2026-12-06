@@ -32,6 +32,7 @@ import it.govpay.pendenze.api.rest.PendenzeApi;
 import it.govpay.pendenze.avviso.AvvisoAnagraficaAssenteException;
 import it.govpay.pendenze.avviso.AvvisoMbtException;
 import it.govpay.pendenze.avviso.AvvisoPdfPayloadMapper;
+import it.govpay.pendenze.avviso.PubblicazionePosizione;
 import it.govpay.pendenze.avviso.StampeClient;
 import it.govpay.pendenze.criteri.CriteriOrdinamento;
 import it.govpay.pendenze.criteri.CursorCodec;
@@ -203,6 +204,7 @@ public class PendenzaController implements PendenzeApi {
         verificaAcceptCompatibileConPdf();
 
         Pendenza pendenza = trovaPendenza(idA2A, idPendenza);
+        PubblicazionePosizione.verifica(posizioneDebitoriaService, pendenza, idA2A);
         streamAvvisoPdf(pendenza, personalizzazioneAvviso);
         return ResponseEntity.ok().build();
     }

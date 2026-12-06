@@ -41,6 +41,7 @@ import it.govpay.pendenze.avviso.AvvisoAnagraficaAssenteException;
 import it.govpay.pendenze.avviso.AvvisoDocumentoNonDisponibileException;
 import it.govpay.pendenze.avviso.AvvisoMbtException;
 import it.govpay.pendenze.avviso.AvvisoPdfPayloadMapper;
+import it.govpay.pendenze.avviso.PubblicazionePosizione;
 import it.govpay.pendenze.avviso.StampeClient;
 import it.govpay.pendenze.comando.AggiornamentoPendenza;
 import it.govpay.pendenze.criteri.FiltriPendenze;
@@ -557,6 +558,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         currentApplicazioneService.verificaIdA2A(codApplicazioneProprietaria);
 
         if (vuolePdf) {
+            PubblicazionePosizione.verifica(posizioneDebitoriaService, pendenza, codApplicazioneProprietaria);
             streamAvvisoPdfV2(pendenza, idDominio, numeroAvviso, linguaSecondaria);
             return ResponseEntity.ok().build();
         }
@@ -661,6 +663,9 @@ public class PendenzaV2Controller implements PendenzeApi {
                         applicazioneCorrente.getId(), dominio.getId(), numeroDocumento))
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessun documento con idDominio [" + idDominio
                         + "] e numeroDocumento [" + numeroDocumento + "]"));
+
+        PubblicazionePosizione.verifica(posizioneDebitoriaService, documento,
+                "idA2A: " + applicazioneCorrente.getCodApplicazione() + " | codDocumento: " + numeroDocumento);
 
         // Il documento puo' avere piu' debitori co-obbligati, ciascuno con i propri avvisi: il
         // wrapper v2, che ragiona su un solo pagatore, usa quello in posizione 0 (soggetto

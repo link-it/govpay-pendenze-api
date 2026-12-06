@@ -39,6 +39,7 @@ import it.govpay.pendenze.avviso.AvvisoAnagraficaAssenteException;
 import it.govpay.pendenze.avviso.AvvisoDocumentoNonDisponibileException;
 import it.govpay.pendenze.avviso.AvvisoMbtException;
 import it.govpay.pendenze.avviso.AvvisoPdfPayloadMapper;
+import it.govpay.pendenze.avviso.PubblicazionePosizione;
 import it.govpay.pendenze.avviso.StampeClient;
 import it.govpay.pendenze.criteri.CriteriOrdinamento;
 import it.govpay.pendenze.criteri.CursorCodec;
@@ -200,6 +201,8 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna posizione debitoria con "
                         + "idPosizioneDebitoria [" + idPosizioneDebitoria + "] per idA2A [" + idA2A + "]"));
 
+        PubblicazionePosizione.verifica(posizioneDebitoriaService, posizione,
+                "idA2A: " + idA2A + " | idPosizioneDebitoria: " + idPosizioneDebitoria);
         var debitore = debitoreDaStampare(posizione, idDebitore);
         AvvisoPdfPayloadMapper.verificaCausaleTradotta(personalizzazioneAvviso);
         List<List<Pendenza>> opzioni = opzioniStampabili(debitore);

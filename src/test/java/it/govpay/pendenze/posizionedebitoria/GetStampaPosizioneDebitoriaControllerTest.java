@@ -932,4 +932,30 @@ class GetStampaPosizioneDebitoriaControllerTest {
     private static void assertAssenteONullo(JsonNode nodo) {
         assertTrue(nodo == null || nodo.isNull());
     }
+
+    @Test
+    @DisplayName("dataPubblicazione futura: 422 senza chiamare govpay-stampe; oggi: stampa consentita")
+    void posizioneNonPubblicata422() throws Exception {
+        String idPosizioneDebitoria = creaConUnaOpzione("pos-stampa-pubb", 1);
+        java.time.LocalDate futura = java.time.LocalDate.now().plusDays(3);
+        impostaDataPubblicazione(futura);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        "non è ancora pubblicata: la pubblicazione è prevista il "
+                                + futura.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))));
+        assertEquals(0, CHIAMATE.get());
+
+        impostaDataPubblicazione(java.time.LocalDate.now());
+        mockMvc.perform(post(PATH, PRINCIPAL, idPosizioneDebitoria).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk());
+    }
+
+    private void impostaDataPubblicazione(java.time.LocalDate data) {
+        posizioneDebitoriaRepository.findAll().forEach(p -> {
+            p.setDataPubblicazione(data);
+            posizioneDebitoriaRepository.save(p);
+        });
+    }
 }

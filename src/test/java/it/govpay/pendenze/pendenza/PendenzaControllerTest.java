@@ -126,6 +126,9 @@ class PendenzaControllerTest {
     @Autowired
     private TributoRepository tributoRepository;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private it.govpay.pendenze.avviso.StampeClient stampeClient;
+
     @Autowired
     private PosizioneDebitoriaRepository posizioneDebitoriaRepository;
 
@@ -1834,5 +1837,39 @@ class PendenzaControllerTest {
                   </datiPagamento>
                 </RT>
                 """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Test
+    @DisplayName("POST /pendenze/{idA2A}/{idPendenza}/stampa: posizione con dataPubblicazione futura 422, oggi 200")
+    void getStampaPendenzaRifiutataSePosizioneNonPubblicata() throws Exception {
+        creaPosizioneConPendenza("pos-stampa-pubb", "12345678901", "pendenza-stampa-pubb");
+        org.mockito.Mockito.doAnswer(i -> {
+            i.<java.io.OutputStream>getArgument(1).write("%PDF-finto".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return null;
+        }).when(stampeClient).streamPaymentNotice(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+        java.time.LocalDate futura = java.time.LocalDate.now().plusDays(3);
+        impostaDataPubblicazione(futura);
+
+        mockMvc.perform(post("/pendenze/{idA2A}/{idPendenza}/stampa", "A2A-TEST", "pendenza-stampa-pubb")
+                        .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        "non è ancora pubblicata: la pubblicazione è prevista il "
+                                + futura.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))));
+
+        impostaDataPubblicazione(java.time.LocalDate.now());
+        mockMvc.perform(post("/pendenze/{idA2A}/{idPendenza}/stampa", "A2A-TEST", "pendenza-stampa-pubb")
+                        .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .bytes("%PDF-finto".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    private void impostaDataPubblicazione(java.time.LocalDate data) {
+        posizioneDebitoriaRepository.findAll().forEach(p -> {
+            p.setDataPubblicazione(data);
+            posizioneDebitoriaRepository.save(p);
+        });
     }
 }
