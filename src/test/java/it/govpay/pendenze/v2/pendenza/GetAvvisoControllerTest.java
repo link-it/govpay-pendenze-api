@@ -519,4 +519,39 @@ class GetAvvisoControllerTest {
                 .orElseThrow()
                 .getNumeroAvviso();
     }
+
+    @Test
+    @DisplayName("PDF, posizione con dataPubblicazione futura: 422 col motivo, JSON invariato")
+    void pdfRifiutatoSePosizioneNonPubblicata() throws Exception {
+        String numeroAvviso = creaPendenza("pend-pubb-1", "DOC-PUBB-1");
+        java.time.LocalDate futura = java.time.LocalDate.now().plusDays(3);
+        impostaDataPubblicazione(futura);
+
+        mockMvc.perform(get(PATH, ID_DOMINIO, numeroAvviso).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        "non è ancora pubblicata: la pubblicazione è prevista il "
+                                + futura.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))));
+        mockMvc.perform(get(PATH, ID_DOMINIO, numeroAvviso).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("PDF, dataPubblicazione oggi o passata: stampa consentita")
+    void pdfConsentitoSePosizionePubblicata() throws Exception {
+        String numeroAvviso = creaPendenza("pend-pubb-2", "DOC-PUBB-2");
+        impostaDataPubblicazione(java.time.LocalDate.now());
+        mockMvc.perform(get(PATH, ID_DOMINIO, numeroAvviso).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk());
+        impostaDataPubblicazione(java.time.LocalDate.now().minusDays(1));
+        mockMvc.perform(get(PATH, ID_DOMINIO, numeroAvviso).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk());
+    }
+
+    private void impostaDataPubblicazione(java.time.LocalDate data) {
+        posizioneDebitoriaRepository.findAll().forEach(p -> {
+            p.setDataPubblicazione(data);
+            posizioneDebitoriaRepository.save(p);
+        });
+    }
 }

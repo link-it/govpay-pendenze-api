@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
@@ -841,5 +842,31 @@ class GetAvvisiDocumentoControllerTest {
         String payload = ULTIMO_PAYLOAD.get();
         assertTrue(payload.contains("RSSMRA80A01H501U"));
         assertFalse(payload.contains("VRDGNN80A01H501W"));
+    }
+
+    @Test
+    @DisplayName("posizione con dataPubblicazione futura: 422 senza chiamare govpay-stampe; oggi: consentita")
+    void posizioneNonPubblicata422() throws Exception {
+        creaPendenzaSenzaRata("pend-pubb-1", "DOC-PUBB-1");
+        java.time.LocalDate futura = java.time.LocalDate.now().plusDays(3);
+        impostaDataPubblicazione(futura);
+
+        mockMvc.perform(get(PATH, ID_DOMINIO, "DOC-PUBB-1").accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        "non è ancora pubblicata: la pubblicazione è prevista il "
+                                + futura.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))));
+        assertEquals(0, CHIAMATE.get());
+
+        impostaDataPubblicazione(java.time.LocalDate.now());
+        mockMvc.perform(get(PATH, ID_DOMINIO, "DOC-PUBB-1").accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk());
+    }
+
+    private void impostaDataPubblicazione(java.time.LocalDate data) {
+        posizioneDebitoriaRepository.findAll().forEach(p -> {
+            p.setDataPubblicazione(data);
+            posizioneDebitoriaRepository.save(p);
+        });
     }
 }
