@@ -85,10 +85,10 @@ import it.govpay.pendenze.web.AnagraficaNonTrovataException;
  * dalla soglia solo per {@code ENTRO}/{@code OLTRE}); nessuno dei due -&gt; {@code SOLUZIONE_UNICA}.
  * {@code rata} e {@code soglia} insieme: 400.</li>
  * <li><b>{@code documento.identificativo} che coincide con un documento esistente</b>:
- * aggiunge una pendenza all'opzione esistente ({@link PosizioneDebitoriaService#aggiungiPendenza}),
- * non crea una nuova posizione. Un mismatch di tipologia rispetto a quella decisa alla
- * creazione del documento e' un errore esplicito (400), la tipologia non cambia mai dopo la
- * creazione.</li>
+ * aggiunge la pendenza a quella posizione: all'opzione del debitore con la stessa tipologia
+ * ({@link PosizioneDebitoriaService#aggiungiPendenza}) o a una nuova opzione alternativa (soluzione
+ * unica e piano rateale, {@code ENTRO} e {@code OLTRE}, {@code RIDOTTO} e {@code SCONTATO}). Ogni
+ * altra tipologia e' un errore (400); la tipologia di un'opzione non cambia mai.</li>
  * <li><b>Update (idPendenza gia' esistente)</b>: nessuna logica qui, si limita a tradurre il
  * body in {@link AggiornamentoPendenza} per {@link PosizioneDebitoriaService#aggiornaPendenza}
  * — quel metodo di libreria tocca SOLO i campi della pendenza stessa (importo, numeroAvviso
@@ -264,9 +264,8 @@ public class NuovaPendenzaMapper {
         }
 
         TipologiaEGiorni tipologiaEGiorni = risolviTipologia(rataRichiesta, soglia);
-        if (tipologiaEGiorni.tipologia() == TipologiaOpzionePagamento.PIANO_RATEALE && rataRichiesta != 1) {
-            throw new ValidazioneNonSuperataException("documento.rata [" + rataRichiesta + "] non valida: per un "
-                    + "documento nuovo la prima rata deve essere 1");
+        if (tipologiaEGiorni.tipologia() == TipologiaOpzionePagamento.PIANO_RATEALE) {
+            verificaPrimaRata(rataRichiesta, "un documento nuovo");
         }
 
         DatiOpzionePagamento datiOpzione = new DatiOpzionePagamento(tipologiaEGiorni.tipologia(),
@@ -305,15 +304,13 @@ public class NuovaPendenzaMapper {
     }
 
     /**
-     * Decisione #3 (continua): calcola la tipologia richiesta da {@code rata}/{@code soglia} e
-     * cerca, fra tutte le opzioni di pagamento del documento, quella con la stessa tipologia.
-     * Una sola corrispondenza: aggiunge la pendenza li' (se {@code PIANO_RATEALE}, la rata
-     * dichiarata deve coincidere con la prossima posizione attesa — errore esplicito, nessuna
-     * rinumerazione silenziosa). Nessuna corrispondenza ma una complementare presente
-     * ({@code ENTRO}/{@code OLTRE} o {@code RIDOTTO}/{@code SCONTATO}): crea una seconda
-     * opzione ({@link #completaCoppiaSoglia}). Nessuna corrispondenza e nessuna complementare,
-     * o piu' di una corrispondenza: errore esplicito (400). {@code descrizioneDocumento}
-     * sovrascrive sempre quella della posizione esistente, indipendentemente dall'esito sopra.
+     * Calcola la tipologia richiesta da {@code rata}/{@code soglia} e la cerca fra le opzioni di
+     * pagamento del debitore indicato. Una sola corrispondenza: aggiunge la pendenza li' (se
+     * {@code PIANO_RATEALE}, la rata dichiarata deve coincidere con la prossima posizione attesa).
+     * Nessuna corrispondenza: crea una nuova opzione, se alternativa a quelle presenti (vedi
+     * {@link #ammetteAlternativa} e {@link #aggiungiAlternativa}), altrimenti errore (400). Piu' di
+     * una corrispondenza: errore (400). {@code descrizioneDocumento} sovrascrive sempre quella
+     * della posizione esistente.
      */
     private Pendenza aggiungiAPosizioneEsistente(String idA2A, PosizioneDebitoria posizione,
             Soggetto soggettoPagatore, Integer rataRichiesta, VincoloPagamento soglia, DatiPendenza datiPendenza,
@@ -347,14 +344,15 @@ public class NuovaPendenzaMapper {
                     opzione.getIdOpzionePagamento(), datiPendenza, dataPubblicazione);
         }
 
-        boolean complementarePresente = opzioni.stream()
-                .anyMatch(o -> sonoSoglieComplementari(o.getTipologia(), tipologiaEGiorni.tipologia()));
-        if (complementarePresente) {
-            return completaCoppiaSoglia(idA2A, posizione, pdDebitore, tipologiaEGiorni, datiPendenza, dataPubblicazione);
+        if (ammetteAlternativa(opzioni, tipologiaEGiorni.tipologia())) {
+            if (tipologiaEGiorni.tipologia() == TipologiaOpzionePagamento.PIANO_RATEALE) {
+                verificaPrimaRata(rataRichiesta, "un piano rateale nuovo");
+            }
+            return aggiungiAlternativa(idA2A, posizione, pdDebitore, tipologiaEGiorni, datiPendenza, dataPubblicazione);
         }
         throw new ValidazioneNonSuperataException("il documento [" + posizione.getCodDocumento() + "] non ha "
-                + "un'opzione di tipologia " + tipologiaEGiorni.tipologia() + " ne' una complementare a cui "
-                + "aggiungere la pendenza (tipologie presenti: " + opzioni.stream().map(o -> o.getTipologia()
+                + "un'opzione di tipologia " + tipologiaEGiorni.tipologia() + " ne' una a cui affiancarla "
+                + "(tipologie presenti: " + opzioni.stream().map(o -> o.getTipologia()
                         .toString()).collect(Collectors.joining(", ")) + ")");
     }
 
@@ -362,25 +360,43 @@ public class NuovaPendenzaMapper {
     }
 
     /**
-     * {@code true} se le due tipologie sono la coppia {@code ENTRO}/{@code OLTRE} o la coppia
-     * {@code RIDOTTO}/{@code SCONTATO} (in qualunque ordine) — condizione per completare la
-     * coppia su un documento esistente con {@link #completaCoppiaSoglia} invece di rifiutare la
-     * seconda soglia con 400.
+     * {@code true} se un'opzione della tipologia richiesta si puo' affiancare a quelle del
+     * debitore: soluzione unica a un piano rateale e viceversa, quando il debitore non ha opzioni
+     * di altro tipo; {@code ENTRO} a {@code OLTRE} e viceversa; {@code RIDOTTO} a {@code SCONTATO}
+     * e viceversa.
      */
-    private static boolean sonoSoglieComplementari(TipologiaOpzionePagamento a, TipologiaOpzionePagamento b) {
-        return (a == TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO && b == TipologiaOpzionePagamento.SOLUZIONE_UNICA_OLTRE)
-                || (a == TipologiaOpzionePagamento.SOLUZIONE_UNICA_OLTRE && b == TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO)
-                || (a == TipologiaOpzionePagamento.SOLUZIONE_UNICA_RIDOTTO && b == TipologiaOpzionePagamento.SOLUZIONE_UNICA_SCONTATO)
-                || (a == TipologiaOpzionePagamento.SOLUZIONE_UNICA_SCONTATO && b == TipologiaOpzionePagamento.SOLUZIONE_UNICA_RIDOTTO);
+    private static boolean ammetteAlternativa(List<OpzionePagamento> opzioni, TipologiaOpzionePagamento richiesta) {
+        return switch (richiesta) {
+            case SOLUZIONE_UNICA -> solo(opzioni, TipologiaOpzionePagamento.PIANO_RATEALE);
+            case PIANO_RATEALE -> solo(opzioni, TipologiaOpzionePagamento.SOLUZIONE_UNICA);
+            case SOLUZIONE_UNICA_ENTRO -> contiene(opzioni, TipologiaOpzionePagamento.SOLUZIONE_UNICA_OLTRE);
+            case SOLUZIONE_UNICA_OLTRE -> contiene(opzioni, TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO);
+            case SOLUZIONE_UNICA_RIDOTTO -> contiene(opzioni, TipologiaOpzionePagamento.SOLUZIONE_UNICA_SCONTATO);
+            case SOLUZIONE_UNICA_SCONTATO -> contiene(opzioni, TipologiaOpzionePagamento.SOLUZIONE_UNICA_RIDOTTO);
+        };
+    }
+
+    private static boolean contiene(List<OpzionePagamento> opzioni, TipologiaOpzionePagamento tipologia) {
+        return opzioni.stream().anyMatch(o -> o.getTipologia() == tipologia);
+    }
+
+    private static boolean solo(List<OpzionePagamento> opzioni, TipologiaOpzionePagamento tipologia) {
+        return !opzioni.isEmpty() && opzioni.stream().allMatch(o -> o.getTipologia() == tipologia);
+    }
+
+    private static void verificaPrimaRata(Integer rataRichiesta, String contesto) {
+        if (rataRichiesta != 1) {
+            throw new ValidazioneNonSuperataException("documento.rata [" + rataRichiesta + "] non valida: per "
+                    + contesto + " la prima rata deve essere 1");
+        }
     }
 
     /**
-     * Seconda soglia dichiarata su un documento esistente con una sola opzione DISPONIBILE di
-     * tipologia complementare: aggiunge una SECONDA opzione alla posizione (le due soglie sono
-     * alternative distinte nel modello v3, non due pendenze della stessa opzione), tramite
-     * {@link PosizioneDebitoriaService#aggiungiOpzionePagamento}.
+     * Aggiunge alla posizione una nuova opzione di pagamento, alternativa a quelle presenti,
+     * tramite {@link PosizioneDebitoriaService#aggiungiOpzionePagamento}. Rifiutata se il
+     * documento ha piu' debitori.
      */
-    private Pendenza completaCoppiaSoglia(String idA2A, PosizioneDebitoria posizione, PdDebitore pdDebitore,
+    private Pendenza aggiungiAlternativa(String idA2A, PosizioneDebitoria posizione, PdDebitore pdDebitore,
             TipologiaEGiorni tipologiaEGiorni, DatiPendenza datiPendenza, ModificaCampo<LocalDate> dataPubblicazione) {
         if (posizione.getPdDebitori().size() > 1) {
             throw new ValidazioneNonSuperataException("il documento [" + posizione.getCodDocumento() + "] ha piu' "

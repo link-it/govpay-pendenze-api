@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -42,6 +43,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.sun.net.httpserver.HttpServer;
 
@@ -69,6 +72,7 @@ import it.govpay.pendenze.security.AclEntity;
 import it.govpay.pendenze.security.AclRepository;
 import it.govpay.pendenze.security.UtenzaEntity;
 import it.govpay.pendenze.security.UtenzaRepository;
+import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -184,6 +188,12 @@ class GetAvvisiDocumentoControllerTest {
 
     @Autowired
     private AllegatoRepository allegatoRepository;
+
+    @Autowired
+    private PosizioneDebitoriaService posizioneDebitoriaService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private Long idApplicazione;
 
@@ -399,20 +409,118 @@ class GetAvvisiDocumentoControllerTest {
     }
 
     @Test
-    @DisplayName("due opzioni alternative (non soglia) entrambe ancora pagabili: 400, questo wrapper gestisce "
-            + "solo un'opzione pagabile per documento")
-    void dueOpzioniAlternativeNonSogliaAncoraPagabili400() throws Exception {
+    @DisplayName("soluzione unica e piano rateale entrambi pagabili: un solo avviso con 'full' e 'instalments'")
+    void unicaEPianoRatealeProduceFullEInstalments() throws Exception {
+        creaPendenzaSenzaRata("DOC-UR-u", "DOC-UR");
+        creaPianoRateale("DOC-UR", 2);
+
+        mockMvc.perform(get(PATH, ID_DOMINIO, "DOC-UR").accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(FINTO_PDF));
+
+        JsonNode payload = ultimoPayload();
+        assertEquals("/standard", ULTIMO_PATH.get());
+        assertEquals(numeroAvvisoDi("DOC-UR-u"), payload.get("full").get("notice_number").asString());
+        assertEquals(List.of(1, 2), instalmentNumbers(payload));
+    }
+
+    @Test
+    @DisplayName("pagata la prima rata: la soluzione unica e' annullata e l'avviso contiene solo le rate pagabili")
+    void dopoIlPagamentoDellaPrimaRataRestanoLeAltre() throws Exception {
+        creaPendenzaSenzaRata("DOC-UR1-u", "DOC-UR1");
+        creaPianoRateale("DOC-UR1", 3);
+        registraPagamento("DOC-UR1-r1");
+
+        mockMvc.perform(get(PATH, ID_DOMINIO, "DOC-UR1").accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk());
+
+        assertEquals(StatoPendenza.ANNULLATO, pendenza("DOC-UR1-u").getStato());
+        JsonNode payload = ultimoPayload();
+        assertTrue(payload.get("full") == null || payload.get("full").isNull());
+        assertEquals(List.of(2, 3), instalmentNumbers(payload));
+    }
+
+    @Test
+    @DisplayName("pagata la soluzione unica: le rate sono annullate e non resta nulla da stampare (422)")
+    void dopoIlPagamentoDellaSoluzioneUnicaNessunaRataPagabile() throws Exception {
+        creaPendenzaSenzaRata("DOC-UR2-u", "DOC-UR2");
+        creaPianoRateale("DOC-UR2", 2);
+        registraPagamento("DOC-UR2-u");
+
+        mockMvc.perform(get(PATH, ID_DOMINIO, "DOC-UR2").accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().string(containsString("Non sono state trovate pendenze da includere")));
+
+        assertEquals(StatoPendenza.ANNULLATO, pendenza("DOC-UR2-r1").getStato());
+        assertEquals(StatoPendenza.ANNULLATO, pendenza("DOC-UR2-r2").getStato());
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @Test
+    @DisplayName("soluzione unica e piano rateale con lingua secondaria: 422, bilingue non disponibile")
+    void unicaEPianoRatealeBilingue422() throws Exception {
+        creaPendenzaSenzaRata("DOC-UR3-u", "DOC-UR3");
+        creaPianoRateale("DOC-UR3", 2);
+
+        mockMvc.perform(get(PATH, ID_DOMINIO, "DOC-UR3").param("linguaSecondaria", "de")
+                .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().string(containsString("Avviso bilingue non disponibile")));
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @Test
+    @DisplayName("due pendenze in soluzione unica insieme a un piano rateale: struttura non stampabile (400)")
+    void dueUnicheEPianoRateale400() throws Exception {
+        creaSoluzioneUnicaMultipla("DOC-UR4", 2);
+        creaPianoRateale("DOC-UR4", 2);
+
+        verificaStrutturaNonStampabile("DOC-UR4");
+    }
+
+    @Test
+    @DisplayName("soluzione unica e piano di una sola rata: struttura non stampabile (400)")
+    void unicaEPianoDiUnaRata400() throws Exception {
+        creaPendenzaSenzaRata("DOC-UR5-u", "DOC-UR5");
+        creaPianoRateale("DOC-UR5", 1);
+
+        verificaStrutturaNonStampabile("DOC-UR5");
+    }
+
+    @Test
+    @DisplayName("soluzione unica insieme a una soglia (creata dalla v3): struttura non stampabile (400)")
+    void unicaESoglia400() throws Exception {
         creaViaV3Nativo("DOC-ALT-400", """
                 [
                   { "tipologia": "SOLUZIONE_UNICA", "pendenze": [ %s ] },
-                  { "tipologia": "PIANO_RATEALE", "pendenze": [ %s, %s ] }
+                  { "tipologia": "SOLUZIONE_UNICA_ENTRO", "giorni": 5, "pendenze": [ %s ] }
                 ]
-                """.formatted(pendenzaV3("DOC-ALT-400-A", null),
-                pendenzaV3("DOC-ALT-400-B-r1", 1), pendenzaV3("DOC-ALT-400-B-r2", 2)));
+                """.formatted(pendenzaV3("DOC-ALT-400-A", null), pendenzaV3("DOC-ALT-400-B", null)));
 
-        mockMvc.perform(get(PATH, ID_DOMINIO, "DOC-ALT-400").accept(MediaType.APPLICATION_PDF))
-                .andExpect(status().isBadRequest());
+        verificaStrutturaNonStampabile("DOC-ALT-400");
+    }
+
+    private void verificaStrutturaNonStampabile(String codDocumento) throws Exception {
+        mockMvc.perform(get(PATH, ID_DOMINIO, codDocumento).accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("la stampa e' prevista solo per rata unica e piano "
+                        + "rateale con almeno due rate")));
         assertEquals(0, CHIAMATE.get());
+    }
+
+    private Pendenza pendenza(String idPendenza) {
+        return pendenzaRepository
+                .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(idApplicazione, idPendenza)
+                .orElseThrow();
+    }
+
+    private String numeroAvvisoDi(String idPendenza) {
+        return pendenza(idPendenza).getNumeroAvviso();
+    }
+
+    private void registraPagamento(String idPendenza) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(
+                stato -> posizioneDebitoriaService.registraEsitoPendenza(PRINCIPAL, idPendenza, StatoPendenza.ESEGUITO));
     }
 
     @Test

@@ -603,8 +603,8 @@ public class PendenzaV2Controller implements PendenzeApi {
      *
      * <p><b>Rate pagabili</b>: le pendenze {@code NON_ESEGUITO} di ciascuna opzione di
      * pagamento del documento, per {@code numeroRata} crescente. Un documento con un numero di
-     * opzioni ANCORA PAGABILI diverso da uno e' un 400 esplicito, a meno che siano esattamente
-     * la coppia {@code SOLUZIONE_UNICA_ENTRO}/{@code _OLTRE} (vedi Layout). Nessuna rata
+     * opzioni ANCORA PAGABILI diverso da uno e' un 400 esplicito, salvo le combinazioni descritte
+     * in Layout. Nessuna rata
      * pagabile in nessuna opzione: 422. Una sola rata MBT o con anagrafica debitore assente fa
      * fallire l'intero avviso con lo stesso 422 di {@link #addPendenza}.</p>
      *
@@ -617,7 +617,9 @@ public class PendenzaV2Controller implements PendenzeApi {
      * {@code AvvisoPdfPayloadMapper#toPaymentNoticeSoglie}. Se sono esattamente la coppia
      * {@code SOLUZIONE_UNICA_RIDOTTO}/{@code _SCONTATO} (violazione del Codice della Strada),
      * un PDF da {@code POST /cds_violation} di {@code govpay-stampe} — vedi
-     * {@code AvvisoPdfPayloadMapper#toCdsViolation}.</p>
+     * {@code AvvisoPdfPayloadMapper#toCdsViolation}. Se sono una {@code SOLUZIONE_UNICA} con una
+     * pendenza e un {@code PIANO_RATEALE} con almeno due rate, un solo avviso con {@code full} e
+     * {@code instalments} — vedi {@code AvvisoPdfPayloadMapper#toPaymentNoticeUnicaERate}.</p>
      *
      * <p>{@code postal} e' {@code true} solo se TUTTE le rate hanno un IBAN postale, altrimenti
      * l'intero avviso e' non postale.</p>
@@ -676,8 +678,8 @@ public class PendenzaV2Controller implements PendenzeApi {
         if (opzioniPagabili.size() > 1) {
             if (richiedeBilingue(linguaSecondaria)) {
                 throw new AvvisoDocumentoNonDisponibileException("Avviso bilingue non disponibile per il documento ["
-                        + numeroDocumento + "]: con piu' di un'opzione di pagamento pagabile (soglie o violazione "
-                        + "CdS) nessuna causale tradotta e' associabile a una singola pendenza rappresentativa.");
+                        + numeroDocumento + "]: con piu' di un'opzione di pagamento pagabile nessuna causale "
+                        + "tradotta e' associabile a una singola pendenza rappresentativa.");
             }
             if (AvvisoPdfPayloadMapper.sonoRidottoEScontato(opzioniPagabili)) {
                 verificaMbtEAnagrafica(opzioniPagabili.stream().map(o -> o.get(0)).toList());
@@ -688,11 +690,15 @@ public class PendenzaV2Controller implements PendenzeApi {
                 verificaMbtEAnagrafica(soglie);
                 PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeSoglie(soglie, null);
                 chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
+            } else if (AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(opzioniPagabili)) {
+                verificaMbtEAnagrafica(opzioniPagabili.stream().flatMap(List::stream).toList());
+                PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeUnicaERate(opzioniPagabili, null);
+                chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
             } else {
                 throw new ValidazioneNonSuperataException("il documento [" + numeroDocumento + "] ha "
-                        + opzioniPagabili.size() + " opzioni di pagamento ancora con rate pagabili: questo wrapper "
-                        + "gestisce solo documenti con esattamente un'opzione pagabile (quelli creati da questa "
-                        + "stessa API)");
+                        + opzioniPagabili.size() + " opzioni di pagamento ancora con rate pagabili: la stampa e' "
+                        + "prevista solo per rata unica e piano rateale con almeno due rate, ridotto e scontato, "
+                        + "entro e oltre.");
             }
         } else {
             List<Pendenza> ratePagabili = opzioniPagabili.isEmpty() ? List.of() : opzioniPagabili.get(0);
