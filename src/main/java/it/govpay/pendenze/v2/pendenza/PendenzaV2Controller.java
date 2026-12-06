@@ -29,15 +29,19 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import it.govpay.pendenze.web.RisorsaAssenteException;
+import it.govpay.pendenze.web.CodiceEsito;
 import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.entity.DominioEntity;
 import it.govpay.common.metrics.ExternalCallMetricsRecorder;
 import it.govpay.common.repository.ApplicazioneRepository;
 import it.govpay.common.repository.DominioRepository;
+import it.govpay.pendenze.api.model.PersonalizzazioneAvviso;
 import it.govpay.pendenze.avviso.AvvisoAnagraficaAssenteException;
 import it.govpay.pendenze.avviso.AvvisoDocumentoNonDisponibileException;
 import it.govpay.pendenze.avviso.AvvisoMbtException;
 import it.govpay.pendenze.avviso.AvvisoPdfPayloadMapper;
+import it.govpay.pendenze.avviso.PubblicazionePosizione;
 import it.govpay.pendenze.avviso.StampeClient;
 import it.govpay.pendenze.comando.AggiornamentoPendenza;
 import it.govpay.pendenze.criteri.FiltriPendenze;
@@ -56,6 +60,7 @@ import it.govpay.pendenze.repository.PendenzaRepository;
 import it.govpay.pendenze.repository.PosizioneDebitoriaRepository;
 import it.govpay.pendenze.repository.RptRepository;
 import it.govpay.pendenze.security.AclAuthorizer;
+import it.govpay.pendenze.security.AutorizzazioneApplicazione;
 import it.govpay.pendenze.security.CurrentApplicazioneService;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.v2.api.model.Avviso;
@@ -125,6 +130,8 @@ public class PendenzaV2Controller implements PendenzeApi {
     private final RppMapper rppMapper;
     private final AclAuthorizer aclAuthorizer;
     private final CurrentApplicazioneService currentApplicazioneService;
+    private final AutorizzazioneApplicazione autorizzazioneApplicazione;
+    private final AutorizzazionePendenzaV2 autorizzazionePendenzaV2;
     private final ObjectMapper objectMapper;
     private final HttpServletRequest currentRequest;
     private final HttpServletResponse currentResponse;
@@ -139,9 +146,12 @@ public class PendenzaV2Controller implements PendenzeApi {
             AllegatoRepository allegatoRepository, PendenzaV2Mapper pendenzaV2Mapper,
             NuovaPendenzaMapper nuovaPendenzaMapper, RppMapper rppMapper,
             AclAuthorizer aclAuthorizer, CurrentApplicazioneService currentApplicazioneService,
+            AutorizzazioneApplicazione autorizzazioneApplicazione,
             ObjectMapper objectMapper, HttpServletRequest currentRequest, HttpServletResponse currentResponse,
             AvvisoPdfPayloadMapper avvisoPdfPayloadMapper, StampeClient stampeClient,
-            ExternalCallMetricsRecorder externalCallMetricsRecorder) {
+            ExternalCallMetricsRecorder externalCallMetricsRecorder,
+            AutorizzazionePendenzaV2 autorizzazionePendenzaV2) {
+        this.autorizzazionePendenzaV2 = autorizzazionePendenzaV2;
         this.posizioneDebitoriaService = posizioneDebitoriaService;
         this.pendenzaRepository = pendenzaRepository;
         this.posizioneDebitoriaRepository = posizioneDebitoriaRepository;
@@ -154,6 +164,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         this.rppMapper = rppMapper;
         this.aclAuthorizer = aclAuthorizer;
         this.currentApplicazioneService = currentApplicazioneService;
+        this.autorizzazioneApplicazione = autorizzazioneApplicazione;
         this.objectMapper = objectMapper;
         this.currentRequest = currentRequest;
         this.currentResponse = currentResponse;
@@ -383,8 +394,7 @@ public class PendenzaV2Controller implements PendenzeApi {
     @Override
     @Transactional(readOnly = true)
     public ResponseEntity<it.govpay.pendenze.v2.api.model.Pendenza> getPendenza(String idA2A, String idPendenza) {
-        aclAuthorizer.richiedeLettura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaLettura(idA2A);
         Pendenza entity = posizioneDebitoriaService.trovaPendenzaPerIdentificativo(idA2A, idPendenza)
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza [" + idPendenza
                         + "] per idA2A [" + idA2A + "]"));
@@ -548,6 +558,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         currentApplicazioneService.verificaIdA2A(codApplicazioneProprietaria);
 
         if (vuolePdf) {
+            PubblicazionePosizione.verifica(posizioneDebitoriaService, pendenza, codApplicazioneProprietaria);
             streamAvvisoPdfV2(pendenza, idDominio, numeroAvviso, linguaSecondaria);
             return ResponseEntity.ok().build();
         }
@@ -562,9 +573,8 @@ public class PendenzaV2Controller implements PendenzeApi {
         if (AvvisoPdfPayloadMapper.isAnagraficaDebitoreAssente(pendenza)) {
             throw new AvvisoAnagraficaAssenteException("Avviso PDF non disponibile: anagrafica del debitore assente.");
         }
-        ParametriBilingue bilingue = risolviParametriBilingue(linguaSecondaria, pendenza);
-        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, bilingue.linguaSecondaria(),
-                bilingue.causaleTradotta(), bilingue.informativaImporto(), bilingue.informativaImportoTradotta());
+        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza,
+                risolviPersonalizzazione(linguaSecondaria, pendenza));
         currentResponse.setContentType(MediaType.APPLICATION_PDF_VALUE);
         currentResponse.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                 "attachment; filename=\"" + idDominio + "_" + numeroAvviso + ".pdf\"");
@@ -595,8 +605,8 @@ public class PendenzaV2Controller implements PendenzeApi {
      *
      * <p><b>Rate pagabili</b>: le pendenze {@code NON_ESEGUITO} di ciascuna opzione di
      * pagamento del documento, per {@code numeroRata} crescente. Un documento con un numero di
-     * opzioni ANCORA PAGABILI diverso da uno e' un 400 esplicito, a meno che siano esattamente
-     * la coppia {@code SOLUZIONE_UNICA_ENTRO}/{@code _OLTRE} (vedi Layout). Nessuna rata
+     * opzioni ANCORA PAGABILI diverso da uno e' un 400 esplicito, salvo le combinazioni descritte
+     * in Layout. Nessuna rata
      * pagabile in nessuna opzione: 422. Una sola rata MBT o con anagrafica debitore assente fa
      * fallire l'intero avviso con lo stesso 422 di {@link #addPendenza}.</p>
      *
@@ -609,7 +619,9 @@ public class PendenzaV2Controller implements PendenzeApi {
      * {@code AvvisoPdfPayloadMapper#toPaymentNoticeSoglie}. Se sono esattamente la coppia
      * {@code SOLUZIONE_UNICA_RIDOTTO}/{@code _SCONTATO} (violazione del Codice della Strada),
      * un PDF da {@code POST /cds_violation} di {@code govpay-stampe} — vedi
-     * {@code AvvisoPdfPayloadMapper#toCdsViolation}.</p>
+     * {@code AvvisoPdfPayloadMapper#toCdsViolation}. Se sono una {@code SOLUZIONE_UNICA} con una
+     * pendenza e un {@code PIANO_RATEALE} con almeno due rate, un solo avviso con {@code full} e
+     * {@code instalments} — vedi {@code AvvisoPdfPayloadMapper#toPaymentNoticeUnicaERate}.</p>
      *
      * <p>{@code postal} e' {@code true} solo se TUTTE le rate hanno un IBAN postale, altrimenti
      * l'intero avviso e' non postale.</p>
@@ -652,6 +664,9 @@ public class PendenzaV2Controller implements PendenzeApi {
                 .orElseThrow(() -> new RisorsaNonTrovataException("nessun documento con idDominio [" + idDominio
                         + "] e numeroDocumento [" + numeroDocumento + "]"));
 
+        PubblicazionePosizione.verifica(posizioneDebitoriaService, documento,
+                "idA2A: " + applicazioneCorrente.getCodApplicazione() + " | codDocumento: " + numeroDocumento);
+
         // Il documento puo' avere piu' debitori co-obbligati, ciascuno con i propri avvisi: il
         // wrapper v2, che ragiona su un solo pagatore, usa quello in posizione 0 (soggetto
         // pagatore per convenzione). Gli avvisi degli altri debitori sono nella v3.
@@ -668,23 +683,27 @@ public class PendenzaV2Controller implements PendenzeApi {
         if (opzioniPagabili.size() > 1) {
             if (richiedeBilingue(linguaSecondaria)) {
                 throw new AvvisoDocumentoNonDisponibileException("Avviso bilingue non disponibile per il documento ["
-                        + numeroDocumento + "]: con piu' di un'opzione di pagamento pagabile (soglie o violazione "
-                        + "CdS) nessuna causale tradotta e' associabile a una singola pendenza rappresentativa.");
+                        + numeroDocumento + "]: con piu' di un'opzione di pagamento pagabile nessuna causale "
+                        + "tradotta e' associabile a una singola pendenza rappresentativa.");
             }
             if (AvvisoPdfPayloadMapper.sonoRidottoEScontato(opzioniPagabili)) {
                 verificaMbtEAnagrafica(opzioniPagabili.stream().map(o -> o.get(0)).toList());
-                var payload = avvisoPdfPayloadMapper.toCdsViolation(opzioniPagabili);
+                var payload = avvisoPdfPayloadMapper.toCdsViolation(opzioniPagabili, null);
                 chiamataStampe = output -> stampeClient.streamCdsViolation(payload, output);
             } else if (AvvisoPdfPayloadMapper.sonoTutteSoglie(opzioniPagabili)) {
                 List<Pendenza> soglie = opzioniPagabili.stream().map(o -> o.get(0)).toList();
                 verificaMbtEAnagrafica(soglie);
-                PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeSoglie(soglie);
+                PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeSoglie(soglie, null);
+                chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
+            } else if (AvvisoPdfPayloadMapper.sonoUnicaEPianoRateale(opzioniPagabili)) {
+                verificaMbtEAnagrafica(opzioniPagabili.stream().flatMap(List::stream).toList());
+                PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNoticeUnicaERate(opzioniPagabili, null);
                 chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
             } else {
                 throw new ValidazioneNonSuperataException("il documento [" + numeroDocumento + "] ha "
-                        + opzioniPagabili.size() + " opzioni di pagamento ancora con rate pagabili: questo wrapper "
-                        + "gestisce solo documenti con esattamente un'opzione pagabile (quelli creati da questa "
-                        + "stessa API)");
+                        + opzioniPagabili.size() + " opzioni di pagamento ancora con rate pagabili: la stampa e' "
+                        + "prevista solo per rata unica e piano rateale con almeno due rate, ridotto e scontato, "
+                        + "entro e oltre.");
             }
         } else {
             List<Pendenza> ratePagabili = opzioniPagabili.isEmpty() ? List.of() : opzioniPagabili.get(0);
@@ -697,17 +716,15 @@ public class PendenzaV2Controller implements PendenzeApi {
             PaymentNotice payload;
             if (ratePagabili.size() == 1) {
                 Pendenza pendenza = ratePagabili.get(0);
-                ParametriBilingue bilingue = risolviParametriBilingue(linguaSecondaria, pendenza);
-                payload = avvisoPdfPayloadMapper.toPaymentNoticeDocumento(pendenza, bilingue.linguaSecondaria(),
-                        bilingue.causaleTradotta(), bilingue.informativaImporto(),
-                        bilingue.informativaImportoTradotta());
+                payload = avvisoPdfPayloadMapper.toPaymentNoticeDocumento(pendenza,
+                        risolviPersonalizzazione(linguaSecondaria, pendenza));
             } else {
                 if (richiedeBilingue(linguaSecondaria)) {
                     throw new AvvisoDocumentoNonDisponibileException("Avviso bilingue non disponibile per il "
                             + "documento [" + numeroDocumento + "]: con piu' di una rata pagabile nessuna causale "
                             + "tradotta e' associabile a una singola rata rappresentativa.");
                 }
-                payload = avvisoPdfPayloadMapper.toPaymentNoticeRate(ratePagabili);
+                payload = avvisoPdfPayloadMapper.toPaymentNoticeRate(ratePagabili, null);
             }
             chiamataStampe = output -> stampeClient.streamPaymentNotice(payload, output);
         }
@@ -730,11 +747,11 @@ public class PendenzaV2Controller implements PendenzeApi {
      * 422 se {@code linguaSecondaria} e' richiesta ma {@code linguaSecondariaCausale} non e'
      * presente. {@code informativaImporto} (italiano) e' risolto anche senza bilingue.
      */
-    private ParametriBilingue risolviParametriBilingue(LinguaSecondaria linguaSecondaria, Pendenza pendenza) {
+    private PersonalizzazioneAvviso risolviPersonalizzazione(LinguaSecondaria linguaSecondaria, Pendenza pendenza) {
         ProprietaPendenza proprieta = pendenzaV2Mapper.toProprietaPendenzaDto(pendenza.getProprieta());
         String informativaImporto = proprieta == null ? null : proprieta.getInformativaImportoAvviso();
         if (!richiedeBilingue(linguaSecondaria)) {
-            return new ParametriBilingue(null, null, informativaImporto, null);
+            return new PersonalizzazioneAvviso().informativaImporto(informativaImporto);
         }
         String causaleTradotta = proprieta == null ? null : proprieta.getLinguaSecondariaCausale();
         if (causaleTradotta == null || causaleTradotta.isBlank()) {
@@ -743,12 +760,11 @@ public class PendenzaV2Controller implements PendenzeApi {
                     + "('proprieta.linguaSecondariaCausale') persistita.");
         }
         String informativaImportoTradotta = proprieta.getLinguaSecondariaInformativaImportoAvviso();
-        return new ParametriBilingue(it.govpay.pendenze.api.model.LinguaSecondaria.valueOf(linguaSecondaria.name()),
-                causaleTradotta, informativaImporto, informativaImportoTradotta);
-    }
-
-    private record ParametriBilingue(it.govpay.pendenze.api.model.LinguaSecondaria linguaSecondaria,
-            String causaleTradotta, String informativaImporto, String informativaImportoTradotta) {
+        return new PersonalizzazioneAvviso()
+                .linguaSecondaria(it.govpay.pendenze.api.model.LinguaSecondaria.valueOf(linguaSecondaria.name()))
+                .causaleTradotta(causaleTradotta)
+                .informativaImporto(informativaImporto)
+                .informativaImportoTradotta(informativaImportoTradotta);
     }
 
     private static void verificaMbtEAnagrafica(List<Pendenza> pendenze) {
@@ -796,14 +812,18 @@ public class PendenzaV2Controller implements PendenzeApi {
     @Transactional
     public ResponseEntity<PendenzaCreata> addPendenza(String idA2A, String idPendenza, Boolean stampaAvviso,
             String dataAvvisatura, NuovaPendenza nuovaPendenza) {
-        aclAuthorizer.richiedeScrittura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (nuovaPendenza == null) {
             throw new ValidazioneNonSuperataException("body della richiesta mancante");
         }
         validaDataAvvisatura(dataAvvisatura);
 
         ApplicazioneEntity applicazione = nuovaPendenzaMapper.risolviApplicazione(idA2A);
+        autorizzazionePendenzaV2.verificaPut(applicazione, nuovaPendenza.getIdDominio(),
+                nuovaPendenza.getIdUnitaOperativa());
+        if (!posizioneDebitoriaService.bloccaPosizioneDellaPendenza(idA2A, idPendenza)) {
+            nuovaPendenzaMapper.bloccaPosizioneDelDocumento(applicazione, nuovaPendenza);
+        }
         Optional<Pendenza> esistente = pendenzaRepository
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(applicazione.getId(), idPendenza);
 
@@ -824,6 +844,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         salvaAllegati(pendenzaFinale, nuovaPendenza.getAllegati(), !creata);
 
         PendenzaCreata risposta = new PendenzaCreata(nuovaPendenza.getIdDominio(), pendenzaFinale.getNumeroAvviso());
+        aggiungiDatiAvviso(risposta, pendenzaFinale, nuovaPendenza);
         // UUID: deliberatamente sempre null (decisione di progetto) -- popolato solo da
         // flussi di pagamento online/sessione (portale/app), mai da una creazione/
         // aggiornamento da gestionale via addPendenza.
@@ -874,27 +895,48 @@ public class PendenzaV2Controller implements PendenzeApi {
      * {@code ATTIVATA} — il legacy non ha mai avuto questo controllo, non avendo il concetto
      * di opzione): nessuna di queste viene scavalcata, per lo stesso motivo.</p>
      */
+    /** Dati dell'avviso della pendenza salvata; il numero documento solo se il documento e' nella richiesta. */
+    private void aggiungiDatiAvviso(PendenzaCreata risposta, Pendenza pendenza, NuovaPendenza richiesta) {
+        Avviso avviso = pendenzaV2Mapper.toAvvisoDto(pendenza);
+        risposta.setStato(avviso.getStato());
+        risposta.setImporto(avviso.getImporto());
+        risposta.setDataValidita(avviso.getDataValidita());
+        risposta.setDataScadenza(avviso.getDataScadenza());
+        risposta.setDescrizione(avviso.getDescrizione());
+        risposta.setTassonomiaAvviso(avviso.getTassonomiaAvviso());
+        risposta.setQrcode(avviso.getQrcode());
+        risposta.setBarcode(avviso.getBarcode());
+        if (richiesta.getDocumento() != null) {
+            risposta.setNumeroDocumento(pendenza.getOpzionePagamento().getPosizioneDebitoria().getCodDocumento());
+        }
+    }
+
     @Override
     @Transactional
     public ResponseEntity<Void> updatePendenza(String idA2A, String idPendenza, List<PatchOp> patchOp) {
-        aclAuthorizer.richiedeScrittura();
-        currentApplicazioneService.verificaIdA2A(idA2A);
+        autorizzazioneApplicazione.autorizzaScrittura(idA2A);
         if (patchOp == null || patchOp.isEmpty()) {
             throw new ValidazioneNonSuperataException("corpo della richiesta mancante o vuoto");
         }
 
         ApplicazioneEntity applicazione = nuovaPendenzaMapper.risolviApplicazione(idA2A);
+        posizioneDebitoriaService.bloccaPosizioneDellaPendenza(idA2A, idPendenza);
         Pendenza pendenza = pendenzaRepository
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(applicazione.getId(), idPendenza)
-                .orElseThrow(() -> new RisorsaNonTrovataException("nessuna pendenza con idPendenza [" + idPendenza
-                        + "] per idA2A [" + idA2A + "]"));
-        nuovaPendenzaMapper.verificaAutorizzazioneDominioETipoVersamento(applicazione, pendenza.getIdDominio(),
-                pendenza.getIdTipoVersamento());
+                .orElseThrow(() -> new RisorsaAssenteException("nessuna pendenza con idPendenza [" + idPendenza
+                        + "] per idA2A [" + idA2A + "]",
+                        richiedeAnnullamento(patchOp) ? CodiceEsito.VER_008 : null));
+        autorizzazionePendenzaV2.verificaPatch(applicazione, pendenza.getIdDominio(), pendenza.getIdTipoVersamento());
 
         for (PatchOp op : patchOp) {
             applicaPatch(idA2A, pendenza, op);
         }
         return ResponseEntity.ok().build();
+    }
+
+    private boolean richiedeAnnullamento(List<PatchOp> patchOp) {
+        return patchOp.stream().anyMatch(op -> op != null && "/stato".equals(op.getPath())
+                && parseStatoPendenza(op.getValue()) == StatoPendenza.ANNULLATA);
     }
 
     private void applicaPatch(String idA2A, Pendenza pendenza, PatchOp op) {
@@ -1013,7 +1055,7 @@ public class PendenzaV2Controller implements PendenzeApi {
         if (AvvisoPdfPayloadMapper.isAnagraficaDebitoreAssente(pendenza)) {
             throw new AvvisoAnagraficaAssenteException("Avviso PDF non disponibile: anagrafica del debitore assente.");
         }
-        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, null, null, null, null);
+        PaymentNotice payload = avvisoPdfPayloadMapper.toPaymentNotice(pendenza, null);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         externalCallMetricsRecorder.record("stampe", "payment_notice",
                 () -> stampeClient.streamPaymentNotice(payload, output));

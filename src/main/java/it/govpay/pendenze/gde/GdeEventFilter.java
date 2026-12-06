@@ -126,6 +126,8 @@ public class GdeEventFilter extends OncePerRequestFilter {
                 .esito(esito)
                 .descrizioneEsito(error != null ? error.getMessage() : null)
                 .principal(currentPrincipal(request))
+                .utente(attributo(request, OperationIdHandlerInterceptor.UTENTE_ATTRIBUTE))
+                .idA2A(attributo(request, OperationIdHandlerInterceptor.IDA2A_ATTRIBUTE))
                 .urlRichiesta(fullUrl(request))
                 .metodoHttp(request.getMethod())
                 .headersRichiesta(extractRequestHeaders(request))
@@ -172,7 +174,11 @@ public class GdeEventFilter extends OncePerRequestFilter {
      * dalla security chain (vedi javadoc di {@link OperationIdHandlerInterceptor}).
      */
     private static String currentPrincipal(HttpServletRequest request) {
-        Object attr = request.getAttribute(OperationIdHandlerInterceptor.PRINCIPAL_ATTRIBUTE);
+        return attributo(request, OperationIdHandlerInterceptor.PRINCIPAL_ATTRIBUTE);
+    }
+
+    private static String attributo(HttpServletRequest request, String nome) {
+        Object attr = request.getAttribute(nome);
         return attr != null ? attr.toString() : null;
     }
 

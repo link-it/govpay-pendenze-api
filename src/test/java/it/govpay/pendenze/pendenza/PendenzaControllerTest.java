@@ -14,6 +14,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -41,6 +43,8 @@ import it.govpay.common.repository.TipoTributoRepository;
 import it.govpay.common.repository.TipoVersamentoDominioRepository;
 import it.govpay.common.repository.TipoVersamentoRepository;
 import it.govpay.common.repository.TributoRepository;
+import it.govpay.common.repository.UnitaOperativaRepository;
+import it.govpay.pendenze.anagrafica.UnitaOperativaFixtures;
 import it.govpay.pendenze.entity.FlussoRendicontazione;
 import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.pendenze.entity.Rendicontazione;
@@ -108,6 +112,9 @@ class PendenzaControllerTest {
     private DominioRepository dominioRepository;
 
     @Autowired
+    private UnitaOperativaRepository unitaOperativaRepository;
+
+    @Autowired
     private TipoVersamentoRepository tipoVersamentoRepository;
 
     @Autowired
@@ -118,6 +125,9 @@ class PendenzaControllerTest {
 
     @Autowired
     private TributoRepository tributoRepository;
+
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private it.govpay.pendenze.avviso.StampeClient stampeClient;
 
     @Autowired
     private PosizioneDebitoriaRepository posizioneDebitoriaRepository;
@@ -187,7 +197,7 @@ class PendenzaControllerTest {
     }
 
     private DominioEntity creaDominio(String codDominio, String ragioneSociale) {
-        return dominioRepository.save(DominioEntity.builder()
+        DominioEntity dominio = dominioRepository.save(DominioEntity.builder()
                 .codDominio(codDominio)
                 .ragioneSociale(ragioneSociale)
                 .abilitato(true)
@@ -195,6 +205,8 @@ class PendenzaControllerTest {
                 .scaricaFr(false)
                 .auxDigit(1)
                 .build());
+        UnitaOperativaFixtures.salvaEc(unitaOperativaRepository, dominio);
+        return dominio;
     }
 
     /**
@@ -228,6 +240,7 @@ class PendenzaControllerTest {
         tipoVersamentoRepository.deleteAll();
         tributoRepository.deleteAll();
         tipoTributoRepository.deleteAll();
+        unitaOperativaRepository.deleteAll();
         dominioRepository.deleteAll();
         applicazioneRepository.deleteAll();
         aclRepository.deleteAll();
@@ -245,7 +258,7 @@ class PendenzaControllerTest {
         utenza.setPrincipalOriginale(principal);
         utenza.setAbilitato(true);
         utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(password));
         utenza = utenzaRepository.save(utenza);
 
@@ -1565,6 +1578,21 @@ class PendenzaControllerTest {
                 .andExpect(jsonPath("$.status").value(400));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "", "   " })
+    @DisplayName("POST /pendenze/{idA2A}/{idPendenza}/stampa restituisce 400 se causaleTradotta e' vuota o di "
+            + "soli spazi con linguaSecondaria specificato")
+    void getStampaPendenzaPdfRestituisce400SeCausaleTradottaVuota(String causaleTradotta) throws Exception {
+        creaPosizioneConPendenza("pos-stampa-vuota", "12345678901", "pend-stampa-vuota");
+
+        mockMvc.perform(post("/pendenze/{idA2A}/{idPendenza}/stampa", "A2A-TEST", "pend-stampa-vuota")
+                        .accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"linguaSecondaria\": \"en\", \"causaleTradotta\": \"" + causaleTradotta + "\" }"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
     @Test
     @DisplayName("POST /pendenze/{idA2A}/{idPendenza}/stampa (Accept: application/pdf) restituisce 503 se "
             + "app.stampe.base-url non e' configurato (default di questo contesto di test)")
@@ -1809,5 +1837,39 @@ class PendenzaControllerTest {
                   </datiPagamento>
                 </RT>
                 """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Test
+    @DisplayName("POST /pendenze/{idA2A}/{idPendenza}/stampa: posizione con dataPubblicazione futura 422, oggi 200")
+    void getStampaPendenzaRifiutataSePosizioneNonPubblicata() throws Exception {
+        creaPosizioneConPendenza("pos-stampa-pubb", "12345678901", "pendenza-stampa-pubb");
+        org.mockito.Mockito.doAnswer(i -> {
+            i.<java.io.OutputStream>getArgument(1).write("%PDF-finto".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return null;
+        }).when(stampeClient).streamPaymentNotice(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+        java.time.LocalDate futura = java.time.LocalDate.now().plusDays(3);
+        impostaDataPubblicazione(futura);
+
+        mockMvc.perform(post("/pendenze/{idA2A}/{idPendenza}/stampa", "A2A-TEST", "pendenza-stampa-pubb")
+                        .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        "non è ancora pubblicata: la pubblicazione è prevista il "
+                                + futura.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))));
+
+        impostaDataPubblicazione(java.time.LocalDate.now());
+        mockMvc.perform(post("/pendenze/{idA2A}/{idPendenza}/stampa", "A2A-TEST", "pendenza-stampa-pubb")
+                        .accept(MediaType.APPLICATION_PDF))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .bytes("%PDF-finto".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    private void impostaDataPubblicazione(java.time.LocalDate data) {
+        posizioneDebitoriaRepository.findAll().forEach(p -> {
+            p.setDataPubblicazione(data);
+            posizioneDebitoriaRepository.save(p);
+        });
     }
 }
