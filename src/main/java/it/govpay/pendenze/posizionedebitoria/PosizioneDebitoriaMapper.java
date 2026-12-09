@@ -10,7 +10,6 @@ import it.govpay.pendenze.comando.DatiAggiornamentoDebitore;
 import it.govpay.pendenze.comando.DatiOpzionePagamentoDebitore;
 import it.govpay.pendenze.comando.DatiPdDebitore;
 import it.govpay.pendenze.comando.ModificaCampo;
-import it.govpay.pendenze.service.CausaleVersamentoCodec;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -861,7 +860,7 @@ public class PosizioneDebitoriaMapper {
         pendenza.setNumeroAvviso(dto.getNumeroAvviso());
         pendenza.setDataValidita(aInizioGiorno(dto.getDataValidita()));
         pendenza.setDataScadenzaAvviso(aInizioGiorno(dto.getDataScadenzaAvviso()));
-        pendenza.setCausaleVersamento(CausaleVersamentoCodec.encode(dto.getCausale()));
+        pendenza.setCausaleVersamento(dto.getCausale());
 
         for (NuovaVocePendenza voce : dto.getVoci()) {
             pendenza.addVocePendenza(toVocePendenza(voce, idDominioPosizione));
@@ -1295,7 +1294,7 @@ public class PosizioneDebitoriaMapper {
         dto.setIdA2A(risolviCodApplicazione(entity.getIdApplicazione()));
         dto.setIdPendenza(entity.getIdPendenza());
         dto.setIdTipoPendenza(risolviCodTipoVersamento(entity.getIdTipoPendenza()));
-        dto.setCausale(CausaleVersamentoCodec.decode(entity.getCausaleVersamento()));
+        dto.setCausale(entity.getCausaleVersamento());
         dto.setIdDominio(risolviCodDominio(entity.getIdDominio()));
         dto.setStato(statoEsposto(entity));
         dto.setIuv(entity.getIuv());
@@ -1341,7 +1340,7 @@ public class PosizioneDebitoriaMapper {
         dto.setIdA2A(risolviCodApplicazione(entity.getIdApplicazione()));
         dto.setIdPendenza(entity.getIdPendenza());
         dto.setIdTipoPendenza(risolviCodTipoVersamento(entity.getIdTipoPendenza()));
-        dto.setCausale(CausaleVersamentoCodec.decode(entity.getCausaleVersamento()));
+        dto.setCausale(entity.getCausaleVersamento());
         dto.setIdDominio(risolviCodDominio(entity.getIdDominio()));
         dto.setStato(statoEsposto(entity));
         dto.setIuv(entity.getIuv());
@@ -1382,7 +1381,7 @@ public class PosizioneDebitoriaMapper {
         dto.setIdA2A(risolviCodApplicazione(entity.getIdApplicazione()));
         dto.setIdPendenza(entity.getIdPendenza());
         dto.setIdTipoPendenza(risolviCodTipoVersamento(entity.getIdTipoPendenza()));
-        dto.setCausale(CausaleVersamentoCodec.decode(entity.getCausaleVersamento()));
+        dto.setCausale(entity.getCausaleVersamento());
         dto.setIdDominio(risolviCodDominio(entity.getIdDominio()));
         dto.setStato(statoEsposto(entity));
         dto.setIuv(entity.getIuv());

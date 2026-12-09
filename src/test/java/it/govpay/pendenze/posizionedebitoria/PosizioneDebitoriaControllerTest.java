@@ -2545,6 +2545,54 @@ class PosizioneDebitoriaControllerTest {
                 .andExpect(jsonPath("$.posizioneDebitoria.debitori").doesNotExist());
     }
 
+    // ── Causale della pendenza: testo in chiaro, al massimo 140 caratteri ───────────
+
+    private static String debitoreConCausale(String identificativo, String idPendenza, String causale) {
+        return debitoreJson(identificativo, idPendenza, "").replace("\"idTipoPendenza\": \"DIRITTI_SEGRETERIA\",",
+                "\"idTipoPendenza\": \"DIRITTI_SEGRETERIA\", \"causale\": \"" + causale + "\",");
+    }
+
+    @Test
+    @DisplayName("la causale della pendenza si salva e si rilegge in chiaro, invariata, anche con accenti, simboli "
+            + "e un testo simile al vecchio formato codificato")
+    void causaleInChiaroSiRileggeInvariata() throws Exception {
+        String[][] casi = {
+                { "pos-causale-accenti", "Più però perché città" },
+                { "pos-causale-simboli", "Diritti € 10,00 «saldo»" },
+                { "pos-causale-01", "01 VEFSSSAyMDI2" } };
+        for (String[] caso : casi) {
+            postPosizione(caso[0], debitoreConCausale(DEBITORE_1, caso[0] + "-d1", caso[1]))
+                    .andExpect(status().isCreated());
+
+            mockMvc.perform(get("/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", caso[0] + "-d1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.causale").value(caso[1]));
+        }
+    }
+
+    @Test
+    @DisplayName("una causale di 140 caratteri e' accettata (maxLength 140)")
+    void causaleDi140CaratteriAccettata() throws Exception {
+        String causale140 = "Più € «saldo» " + "x".repeat(140 - "Più € «saldo» ".length());
+
+        postPosizione("pos-causale-140", debitoreConCausale(DEBITORE_1, "pos-causale-140-d1", causale140))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pos-causale-140-d1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.causale").value(causale140));
+    }
+
+    @Test
+    @DisplayName("rifiuta con 400 (problem+json) una causale di 141 caratteri (maxLength 140)")
+    void causaleDi141CaratteriRifiutata() throws Exception {
+        postPosizione("pos-causale-141", debitoreConCausale(DEBITORE_1, "pos-causale-141-d1", "x".repeat(141)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.valueOf("application/problem+json;charset=UTF-8")))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("causale")));
+    }
+
     @Test
     @DisplayName("la ricerca per idDebitore trova la posizione se corrisponde un qualunque debitore")
     void ricercaPerQualunqueDebitoreTrovaLaPosizione() throws Exception {
