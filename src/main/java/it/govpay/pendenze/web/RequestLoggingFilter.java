@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import it.govpay.common.auth.PrincipalCaptureFilter;
+import it.govpay.pendenze.gde.OperationIdHandlerInterceptor;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,7 +18,10 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * Logga ogni richiesta HTTP a livello INFO con metodo, path, status,
- * principal (se autenticato) e durata. Il {@code transactionId} e il
+ * principal (se autenticato) e durata; se presenti, anche l'applicazione indicata da
+ * {@code idA2A} nel path e l'operatore dichiarato da un'utenza delegata, letti dagli attributi
+ * valorizzati da {@link OperationIdHandlerInterceptor} (mai direttamente dall'header, cosi'
+ * l'operatore compare solo se a dichiararlo e' un'utenza delegata). Il {@code transactionId} e il
  * {@code correlationId} in MDC sono settati dal {@code TransactionIdFilter} di
  * govpay-common, quindi appaiono automaticamente nel formato di log.
  *
@@ -46,14 +50,28 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         } finally {
             long duration = System.currentTimeMillis() - start;
             if (log.isInfoEnabled()) {
-                log.info("{} {} status={} duration={}ms principal={}",
+                log.info("{} {} status={} duration={}ms principal={}{}{}",
                         request.getMethod(),
                         request.getRequestURI(),
                         response.getStatus(),
                         duration,
-                        resolvePrincipal(request));
+                        resolvePrincipal(request),
+                        campo("idA2A", request, OperationIdHandlerInterceptor.IDA2A_ATTRIBUTE),
+                        campo("utente", request, OperationIdHandlerInterceptor.UTENTE_ATTRIBUTE));
             }
         }
+    }
+
+    /**
+     * {@code " nome=valore"}, o stringa vuota se l'attributo manca. Il valore e' fornito dal
+     * client: i caratteri di controllo sono sostituiti perche' non possano spezzare la riga.
+     */
+    static String campo(String nome, HttpServletRequest request, String attributo) {
+        Object valore = request.getAttribute(attributo);
+        if (!(valore instanceof String s) || s.isBlank()) {
+            return "";
+        }
+        return " " + nome + "=" + s.replaceAll("\\p{Cntrl}", "_");
     }
 
     private static String resolvePrincipal(HttpServletRequest request) {

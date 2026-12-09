@@ -3,6 +3,7 @@ package it.govpay.pendenze.posizionedebitoria;
 import org.springframework.test.web.servlet.ResultActions;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -53,6 +54,7 @@ import it.govpay.common.repository.TipoVersamentoDominioRepository;
 import it.govpay.common.repository.TipoVersamentoRepository;
 import it.govpay.common.repository.TributoRepository;
 import it.govpay.common.repository.UnitaOperativaRepository;
+import it.govpay.pendenze.anagrafica.UnitaOperativaFixtures;
 import it.govpay.pendenze.identificativo.IdentificatorePosizioneDebitoria;
 import it.govpay.pendenze.model.StatoPendenza;
 import it.govpay.pendenze.repository.PosizioneDebitoriaRepository;
@@ -162,6 +164,8 @@ class PosizioneDebitoriaControllerTest {
     @BeforeEach
     void creaAnagrafiche() {
         UtenzaEntity utenza = creaUtenza(PRINCIPAL, PASSWORD);
+        utenza.setAutorizzazioneTipiVersStar(true);
+        utenza = utenzaRepository.save(utenza);
 
         ApplicazioneEntity applicazione = ApplicazioneEntity.builder()
                 .codApplicazione("A2A-TEST")
@@ -185,6 +189,7 @@ class PosizioneDebitoriaControllerTest {
                 .build();
         dominio = dominioRepository.save(dominio);
         idDominio = dominio.getId();
+        UnitaOperativaFixtures.salvaEc(unitaOperativaRepository, dominio);
 
         TipoVersamentoEntity tipoVersamento = nuovoTipoVersamento("DIRITTI_SEGRETERIA", "Diritti di segreteria");
         tipoVersamentoRepository.save(tipoVersamento);
@@ -290,9 +295,11 @@ class PosizioneDebitoriaControllerTest {
         utenza.setAbilitato(true);
         // false di default (nessun'utenza di questa classe ha in realta' un'autorizzazione
         // "star" ai tipi versamento): le applicazioni "trusted" bypassano comunque il
-        // controllo, vedi PosizioneDebitoriaMapper#verificaAutorizzazioneTipoVersamento.
+        // controllo, vedi AutorizzazioneAmbiti#verificaTipiPendenza.
         utenza.setAutorizzazioneTipiVersStar(false);
-        utenza.setAutorizzazioneDominiStar(false);
+        // Autorizzazione su tutti i domini: i rifiuti per dominio e unita' operativa sono
+        // verificati in AutorizzazioneAmbitiIntegrationTest.
+        utenza.setAutorizzazioneDominiStar(true);
         utenza.setPassword(passwordEncoder.encode(password));
         utenza = utenzaRepository.save(utenza);
 
@@ -718,6 +725,7 @@ class PosizioneDebitoriaControllerTest {
                 .iuvPrefix("%(p)")
                 .build();
         dominioConPrefisso = dominioRepository.save(dominioConPrefisso);
+        UnitaOperativaFixtures.salvaEc(unitaOperativaRepository, dominioConPrefisso);
 
         TipoVersamentoEntity tipoVersamento = nuovoTipoVersamento("IMU", "Imposta Municipale Unica");
         tipoVersamento.setCodificaIuv("9902"); // deve risolvere in un prefisso numerico
@@ -970,19 +978,12 @@ class PosizioneDebitoriaControllerTest {
     }
 
     /**
-     * Bug del lead, 2026-09-29: la risoluzione del tipo pendenza controllava solo che fosse
-     * censito per il dominio, non che il CHIAMANTE potesse usarlo — in v2 questo controllo era
-     * esplicito per le applicazioni non trusted ({@code VersamentoUtils.setTipoVersamento},
-     * {@code VER_022}: {@code !applicazione.isTrusted() &&
-     * !AuthorizationManager.isTipoVersamentoAuthorized(...)}). Qui l'applicazione e'
-     * esplicitamente {@code trusted(false)}, senza autorizzazione "star" ne' una riga
-     * esplicita in {@code utenze_tipo_vers}: deve essere rifiutata anche se "DIRITTI_SEGRETERIA"
-     * e' censito/abilitato per il dominio (a differenza dell'ACL/idA2A, qui il precedente
-     * legacy e' 422 — non usato da questa API — mappato su 400, stessa scelta gia' fatta per i
-     * controlli "abilitato" di tributo/IBAN/UO).
+     * Un'applicazione non {@code trusted}, senza autorizzazione "star" ne' una riga in
+     * {@code utenze_tipo_vers}, e' rifiutata anche se il tipo pendenza e' censito e abilitato
+     * per il dominio.
      */
     @Test
-    void rifiutaConBadRequestSeApplicazioneNonTrustedENonAutorizzataAlTipoPendenza() throws Exception {
+    void rifiutaConAccessoNegatoSeApplicazioneNonTrustedENonAutorizzataAlTipoPendenza() throws Exception {
         String principal = "A2A-NON-TRUSTED";
         String password = "non-trusted-password";
         UtenzaEntity utenzaNonTrusted = creaUtenza(principal, password);
@@ -1017,7 +1018,7 @@ class PosizioneDebitoriaControllerTest {
                         .with(comeApplicazione(principal, password))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden());
     }
 
     /**
@@ -1215,6 +1216,7 @@ class PosizioneDebitoriaControllerTest {
                 .scaricaFr(false)
                 .auxDigit(1)
                 .build());
+        UnitaOperativaFixtures.salvaEc(unitaOperativaRepository, altroDominio);
 
         TipoVersamentoEntity tipoVersamentoGlobale = tipoVersamentoRepository.findByCodTipoVersamento("DIRITTI_SEGRETERIA")
                 .orElseThrow();
@@ -1338,9 +1340,6 @@ class PosizioneDebitoriaControllerTest {
     @DisplayName("idUnitaOperativa non appare in risposta se e' l'unita' operativa sintetica \"EC\" (bug trovato "
             + "il 2026-10-16: ogni superficie REST del legacy la sospende, qui non ancora)")
     void nonRestituisceIdUnitaOperativaSeECSintetica() throws Exception {
-        DominioEntity dominio = dominioRepository.findByCodDominio("12345678901").orElseThrow();
-        salvaUnitaOperativa("EC", dominio, true);
-
         String body = """
                 {
                   "codDocumento": "pos-uo-ec",
@@ -1370,6 +1369,71 @@ class PosizioneDebitoriaControllerTest {
         mockMvc.perform(get("/posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}", "A2A-TEST", IdentificatorePosizioneDebitoria.comporre("A2A-TEST", "12345678901", "pos-uo-ec")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.idUnitaOperativa").doesNotExist());
+    }
+
+    private String corpoSenzaUnitaOperativa(String codDocumento, String idPendenza, String idVocePendenza) {
+        return """
+                {
+                  "codDocumento": "%s",
+                  "idDominio": "12345678901",
+                  "descrizione": "test",
+                  "debitori": [ { "soggetto": { "tipo": "F", "identificativo": "FRRPLA90C41H501Y" },
+                                  "opzioniPagamento": [ {
+                    "tipologia": "SOLUZIONE_UNICA",
+                    "pendenze": [ {
+                      "idPendenza": "%s",
+                      "idTipoPendenza": "DIRITTI_SEGRETERIA",
+                      "importo": 16.00,
+                      "voci": [ { "tipoRiferimento": "RIFERIMENTO_ENTRATA", "idVocePendenza": "%s", "importo": 16.00,
+                                  "descrizione": "test", "codEntrata": "DIRITTI_SEGRETERIA" } ]
+                    } ]
+                  } ] } ]
+                }
+                """.formatted(codDocumento, idPendenza, idVocePendenza);
+    }
+
+    @Test
+    @DisplayName("crea senza idUnitaOperativa: la posizione salva l'id della unita' operativa EC del dominio, "
+            + "che non appare in risposta")
+    void creaSenzaUnitaOperativaSalvaLaUnitaOperativaEc() throws Exception {
+        mockMvc.perform(post("/posizioni-debitorie/{idA2A}", "A2A-TEST")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoSenzaUnitaOperativa("pos-uo-default", "pendenza-uo-default", "voce-uo-default")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.idUnitaOperativa").doesNotExist());
+
+        Long idEc = unitaOperativaRepository.findByCodUoAndDominioId("EC", idDominio).orElseThrow().getId();
+        java.util.List<it.govpay.pendenze.entity.PosizioneDebitoria> posizioni = posizioneDebitoriaRepository.findAll();
+        assertEquals(1, posizioni.size());
+        assertEquals(idEc, posizioni.get(0).getIdUnitaOperativa());
+    }
+
+    @Test
+    @DisplayName("crea senza idUnitaOperativa con la unita' operativa EC del dominio assente: 404, nessuna posizione")
+    void creaSenzaUnitaOperativaConEcAssenteRispondeNotFound() throws Exception {
+        unitaOperativaRepository.deleteAll();
+
+        mockMvc.perform(post("/posizioni-debitorie/{idA2A}", "A2A-TEST")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoSenzaUnitaOperativa("pos-uo-ec-assente", "pendenza-uo-ec-assente", "voce-uo-ec-assente")))
+                .andExpect(status().isNotFound());
+
+        assertEquals(0, posizioneDebitoriaRepository.count());
+    }
+
+    @Test
+    @DisplayName("crea senza idUnitaOperativa con la unita' operativa EC disabilitata: 400, nessuna posizione")
+    void creaSenzaUnitaOperativaConEcDisabilitataRispondeBadRequest() throws Exception {
+        UnitaOperativaEntity ec = unitaOperativaRepository.findByCodUoAndDominioId("EC", idDominio).orElseThrow();
+        ec.setAbilitato(false);
+        unitaOperativaRepository.save(ec);
+
+        mockMvc.perform(post("/posizioni-debitorie/{idA2A}", "A2A-TEST")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoSenzaUnitaOperativa("pos-uo-ec-disab", "pendenza-uo-ec-disab", "voce-uo-ec-disab")))
+                .andExpect(status().isBadRequest());
+
+        assertEquals(0, posizioneDebitoriaRepository.count());
     }
 
     @Test
@@ -2479,6 +2543,54 @@ class PosizioneDebitoriaControllerTest {
                 .andExpect(jsonPath("$.debitore.identificativo").value(DEBITORE_2))
                 .andExpect(jsonPath("$.posizioneDebitoria.soggettiDebitori").doesNotExist())
                 .andExpect(jsonPath("$.posizioneDebitoria.debitori").doesNotExist());
+    }
+
+    // ── Causale della pendenza: testo in chiaro, al massimo 140 caratteri ───────────
+
+    private static String debitoreConCausale(String identificativo, String idPendenza, String causale) {
+        return debitoreJson(identificativo, idPendenza, "").replace("\"idTipoPendenza\": \"DIRITTI_SEGRETERIA\",",
+                "\"idTipoPendenza\": \"DIRITTI_SEGRETERIA\", \"causale\": \"" + causale + "\",");
+    }
+
+    @Test
+    @DisplayName("la causale della pendenza si salva e si rilegge in chiaro, invariata, anche con accenti, simboli "
+            + "e un testo simile al vecchio formato codificato")
+    void causaleInChiaroSiRileggeInvariata() throws Exception {
+        String[][] casi = {
+                { "pos-causale-accenti", "Più però perché città" },
+                { "pos-causale-simboli", "Diritti € 10,00 «saldo»" },
+                { "pos-causale-01", "01 VEFSSSAyMDI2" } };
+        for (String[] caso : casi) {
+            postPosizione(caso[0], debitoreConCausale(DEBITORE_1, caso[0] + "-d1", caso[1]))
+                    .andExpect(status().isCreated());
+
+            mockMvc.perform(get("/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", caso[0] + "-d1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.causale").value(caso[1]));
+        }
+    }
+
+    @Test
+    @DisplayName("una causale di 140 caratteri e' accettata (maxLength 140)")
+    void causaleDi140CaratteriAccettata() throws Exception {
+        String causale140 = "Più € «saldo» " + "x".repeat(140 - "Più € «saldo» ".length());
+
+        postPosizione("pos-causale-140", debitoreConCausale(DEBITORE_1, "pos-causale-140-d1", causale140))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pos-causale-140-d1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.causale").value(causale140));
+    }
+
+    @Test
+    @DisplayName("rifiuta con 400 (problem+json) una causale di 141 caratteri (maxLength 140)")
+    void causaleDi141CaratteriRifiutata() throws Exception {
+        postPosizione("pos-causale-141", debitoreConCausale(DEBITORE_1, "pos-causale-141-d1", "x".repeat(141)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.valueOf("application/problem+json;charset=UTF-8")))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("causale")));
     }
 
     @Test

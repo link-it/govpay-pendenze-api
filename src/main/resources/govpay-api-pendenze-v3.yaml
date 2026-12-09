@@ -832,7 +832,7 @@ paths:
           $ref: '#/components/responses/500ServiceUnavailable'
 
   '/posizioni-debitorie/{idA2A}/{idPosizioneDebitoria}/stampa':
-    get:
+    post:
       tags:
         - PosizioniDebitorie
       summary: Stampa dell'avviso di pagamento di una posizione debitoria
@@ -843,14 +843,23 @@ paths:
         con almeno una rata ancora pagabile: se ne resta esattamente una,
         l'avviso è quello della sua rata unica o, se ha più rate, quello
         cumulativo delle sue rate (stesso criterio di
-        `GET /pendenze/{idA2A}/{idPendenza}/stampa`); se ne restano più
-        di una (opzioni alternative, es. "paga tutto" o "paga a rate"
-        sullo stesso debito), l'avviso è un unico PDF con una pagina (o
-        più pagine, se l'opzione ha più rate) per ciascuna opzione, mai
-        condivisa fra due opzioni diverse. Non è disponibile in formato
-        bilingue. L'avviso è quello di un solo debitore: se la posizione
-        ha più di un debitore, `idDebitore` è obbligatorio (400 in sua
-        assenza), perché ogni debitore ha i propri numeri avviso.
+        `POST /pendenze/{idA2A}/{idPendenza}/stampa`); se ne restano due,
+        una rata unica e un piano rateale con almeno due rate, l'avviso
+        riporta insieme la rata unica e le rate; ridotto e scontato
+        (Codice della Strada) ed entro e oltre hanno il proprio avviso;
+        ogni altra combinazione con più opzioni pagabili è rifiutata
+        (422). L'avviso è quello di un solo
+        debitore: se la posizione ha più di un debitore, `idDebitore` è
+        obbligatorio (400 in sua assenza), perché ogni debitore ha i
+        propri numeri avviso. Le opzioni di personalizzazione
+        testuale/traduzione dell'avviso (lingua secondaria, testi
+        tradotti) si specificano nel corpo della richiesta, facoltativo:
+        valgono per ogni tipo di avviso, e `causaleTradotta` è la
+        traduzione della descrizione della posizione debitoria, richiesta
+        quando è indicata `linguaSecondaria`. Per gli avvisi CdS si
+        utilizza l'informativa standard pagoPA, tradotta nella lingua
+        richiesta; `informativaImporto` e `informativaImportoTradotta`
+        non vengono applicate.
       parameters:
         - in: path
           name: idA2A
@@ -878,6 +887,12 @@ paths:
           required: false
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json;charset=UTF-8:
+            schema:
+              $ref: '#/components/schemas/PersonalizzazioneAvviso'
       responses:
         '200':
           description: Avviso di pagamento in formato PDF
@@ -5110,8 +5125,10 @@ components:
         causaleTradotta:
           type: string
           description: >-
-            Causale della pendenza tradotta nella lingua secondaria, da inserire
-            nell'avviso.
+            Oggetto del pagamento tradotto nella lingua secondaria: la causale
+            nella stampa di una pendenza, la descrizione nella stampa di una
+            posizione debitoria. Richiesto, non vuoto, quando è indicata
+            `linguaSecondaria`.
         informativaImporto:
           type: string
           maxLength: 255
