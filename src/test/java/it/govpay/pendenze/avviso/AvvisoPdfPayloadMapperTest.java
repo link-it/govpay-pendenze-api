@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import it.govpay.common.entity.DominioEntity;
 import it.govpay.common.entity.IbanAccreditoEntity;
@@ -32,7 +34,6 @@ import it.govpay.pendenze.entity.PdDebitore;
 import it.govpay.pendenze.entity.VocePendenza;
 import it.govpay.pendenze.model.TipoSoggetto;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
-import it.govpay.pendenze.service.CausaleVersamentoCodec;
 import it.govpay.stampe.client.model.CdsViolation;
 import it.govpay.stampe.client.model.Languages;
 import it.govpay.stampe.client.model.PaymentNotice;
@@ -264,7 +265,7 @@ class AvvisoPdfPayloadMapperTest {
     @Test
     void toPaymentNoticeDocumentoIgnoraLaCausaleUsaSempreLaDescrizioneAncheConUnaSolaPendenza() {
         Pendenza pendenza = pendenza(dominio(), "Via Roma");
-        pendenza.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale specifica della rata"));
+        pendenza.setCausaleVersamento("Causale specifica della rata");
 
         PaymentNotice notice = mapper.toPaymentNoticeDocumento(pendenza, null);
 
@@ -274,11 +275,34 @@ class AvvisoPdfPayloadMapperTest {
     @Test
     void titleEhLaCausaleDellaPendenzaSePresenteInvecePrecedenzaSullaDescrizione() {
         Pendenza pendenza = pendenza(dominio(), "Via Roma");
-        pendenza.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale specifica della rata"));
+        pendenza.setCausaleVersamento("Causale specifica della rata");
 
         PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
 
         assertThat(notice.getTitle()).isEqualTo("Causale specifica della rata");
+    }
+
+    /** La causale e' testo in chiaro: esce invariata, anche se somiglia al vecchio formato "01 <base64>". */
+    @ParameterizedTest
+    @ValueSource(strings = { "Più però perché città", "Diritti € 10,00 «saldo»", "01 VEFSSSAyMDI2" })
+    void titleEhLaCausaleInChiaroInvariata(String causale) {
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.setCausaleVersamento(causale);
+
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
+
+        assertThat(notice.getTitle()).isEqualTo(causale);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "   " })
+    void titleEhLaDescrizioneDellaPosizioneDebitoriaSeCausaleVuota(String causale) {
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.setCausaleVersamento(causale);
+
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza, null);
+
+        assertThat(notice.getTitle()).isEqualTo("Diritti di segreteria");
     }
 
     @Test
@@ -652,7 +676,7 @@ class AvvisoPdfPayloadMapperTest {
     void toPaymentNoticeUnicaERateIntestazioneEOggettoDallaPosizione() {
         DominioEntity dominio = dominio();
         Pendenza unica = unicaPagabile(dominio, "Via Roma");
-        unica.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale della rata unica"));
+        unica.setCausaleVersamento("Causale della rata unica");
         List<Pendenza> rate = pianoRateale(dominio, "Via Milano", 2);
 
         PaymentNotice notice = mapper.toPaymentNoticeUnicaERate(List.of(List.of(unica), rate), null);

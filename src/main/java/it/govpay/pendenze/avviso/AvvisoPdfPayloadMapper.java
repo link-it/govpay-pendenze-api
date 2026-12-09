@@ -21,7 +21,6 @@ import it.govpay.pendenze.entity.Debitore;
 import it.govpay.pendenze.entity.VocePendenza;
 import it.govpay.pendenze.exception.ValidazioneNonSuperataException;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
-import it.govpay.pendenze.service.CausaleVersamentoCodec;
 import it.govpay.stampe.client.model.Amount;
 import it.govpay.stampe.client.model.CdsViolation;
 import it.govpay.stampe.client.model.Creditor;
@@ -352,8 +351,8 @@ public class AvvisoPdfPayloadMapper {
      * {@code fromDocumento()}: un avviso che copre più pendenze non ha un'unica causale da mostrare).
      */
     private static String oggettoPagamentoRataUnica(Pendenza pendenza) {
-        String causale = CausaleVersamentoCodec.decode(pendenza.getCausaleVersamento());
-        return causale != null ? causale : descrizioneDi(pendenza);
+        String causale = pendenza.getCausaleVersamento();
+        return StringUtils.hasText(causale) ? causale : descrizioneDi(pendenza);
     }
 
     private static String descrizioneDi(Pendenza pendenza) {

@@ -28,7 +28,6 @@ import it.govpay.pendenze.entity.Debitore;
 import it.govpay.pendenze.entity.VocePendenza;
 import it.govpay.pendenze.avviso.AvvisoMapper;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
-import it.govpay.pendenze.service.CausaleVersamentoCodec;
 import it.govpay.pendenze.v2.api.model.Avviso;
 import it.govpay.pendenze.v2.api.model.Documento;
 import it.govpay.pendenze.v2.api.model.Dominio;
@@ -119,7 +118,7 @@ public class PendenzaV2Mapper {
         dto.setIuvAvviso(entity.getIuv());
         dto.setIuvPagamento(entity.getIuvPagamento());
         dto.setDataPagamento(entity.getDataPagamento() == null ? null : entity.getDataPagamento().toLocalDate());
-        dto.setCausale(CausaleVersamentoCodec.decode(entity.getCausaleVersamento()));
+        dto.setCausale(entity.getCausaleVersamento());
         dto.setSoggettoPagatore(toSoggettoDto(debitoreDi(entity)));
         dto.setImporto(entity.getImporto());
         dto.setNumeroAvviso(entity.getNumeroAvviso());
@@ -191,7 +190,7 @@ public class PendenzaV2Mapper {
         dto.setIuvAvviso(entity.getIuv());
         dto.setIuvPagamento(entity.getIuvPagamento());
         dto.setDataPagamento(entity.getDataPagamento() == null ? null : entity.getDataPagamento().toLocalDate());
-        dto.setCausale(CausaleVersamentoCodec.decode(entity.getCausaleVersamento()));
+        dto.setCausale(entity.getCausaleVersamento());
         dto.setSoggettoPagatore(toSoggettoDto(debitoreDi(entity)));
         dto.setImporto(entity.getImporto());
         dto.setNumeroAvviso(entity.getNumeroAvviso());
@@ -288,8 +287,8 @@ public class PendenzaV2Mapper {
      * dalla stampa PDF di questo stesso avviso.
      */
     private String risolviDescrizioneAvviso(Pendenza entity) {
-        String causale = CausaleVersamentoCodec.decode(entity.getCausaleVersamento());
-        return causale != null ? causale : entity.getOpzionePagamento().getPosizioneDebitoria().getDescrizione();
+        String causale = entity.getCausaleVersamento();
+        return causale != null && !causale.isBlank() ? causale : entity.getOpzionePagamento().getPosizioneDebitoria().getDescrizione();
     }
 
     private StatoAvviso risolviStatoAvviso(Pendenza entity) {

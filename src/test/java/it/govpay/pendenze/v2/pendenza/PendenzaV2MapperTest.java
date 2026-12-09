@@ -12,6 +12,8 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.entity.DominioEntity;
@@ -33,7 +35,6 @@ import it.govpay.pendenze.model.StatoVocePendenza;
 import it.govpay.pendenze.model.TipoRiferimentoVocePendenza;
 import it.govpay.pendenze.model.TipoSoggetto;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
-import it.govpay.pendenze.service.CausaleVersamentoCodec;
 
 class PendenzaV2MapperTest {
 
@@ -101,14 +102,14 @@ class PendenzaV2MapperTest {
         pendenza.setStato(stato);
         pendenza.setStatoPagamento(statoPagamento);
         pendenza.setAnomalo(anomalo);
-        pendenza.setCausaleVersamento(CausaleVersamentoCodec.encode("Causale di prova"));
+        pendenza.setCausaleVersamento("Causale di prova");
         pendenza.addVocePendenza(voceEntrata());
         opzione.addPendenza(pendenza);
         return pendenza;
     }
 
     @Test
-    @DisplayName("mappa i campi principali: stato ESEGUITO+INCASSATO -> INCASSATA, documento rateale, soggetto, voce, causale decodificata")
+    @DisplayName("mappa i campi principali: stato ESEGUITO+INCASSATO -> INCASSATA, documento rateale, soggetto, voce, causale in chiaro")
     void mappaCampiPrincipali() {
         confAnagraficaBase();
         Pendenza entity = pendenzaBase(StatoPendenza.ESEGUITO, StatoPagamento.INCASSATO, false);
@@ -129,6 +130,22 @@ class PendenzaV2MapperTest {
         assertThat(dto.getVoci()).hasSize(1);
         assertThat(dto.getVoci().get(0).getIbanAccredito()).isNull(); // repository non configurato in questo test
         assertThat(dto.getTipo()).isEqualTo(it.govpay.pendenze.v2.api.model.TipoPendenzaTipologia.DOVUTO);
+    }
+
+    /**
+     * Dalla patch 3.10.0 del core {@code versamenti.causale_versamento} e' testo in chiaro: la
+     * causale esce cosi' com'e', anche quando somiglia al vecchio formato {@code "01 <base64>"}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "Più però perché città", "Diritti € 10,00 «saldo»", "01 VEFSSSAyMDI2" })
+    @DisplayName("la causale in chiaro esce invariata nel dettaglio e nell'indice")
+    void causaleInChiaroInvariata(String causale) {
+        confAnagraficaBase();
+        Pendenza entity = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
+        entity.setCausaleVersamento(causale);
+
+        assertThat(mapper.toDto(entity, List.of(), List.of()).getCausale()).isEqualTo(causale);
+        assertThat(mapper.toIndexDto(entity).getCausale()).isEqualTo(causale);
     }
 
     @Test
