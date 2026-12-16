@@ -82,7 +82,10 @@ paths:
             pattern: '(^[a-zA-Z0-9\-_]{1,35}$)'
         - in: query
           name: stampaAvviso
-          description: Indica se nella risposta deve essere inclusa la stampa dell'avviso in standard AgID
+          description: >-
+            Indica se nella risposta deve essere inclusa la stampa dell'avviso in standard AgID.
+            Se la posizione della pendenza non e' ancora pubblicata la stampa non e' inclusa e
+            l'header `GovPay-Warning` ne riporta il motivo.
           required: false
           schema:
             type: boolean
@@ -110,7 +113,19 @@ paths:
               $ref: '#/components/schemas/NuovaPendenza'                        
       responses:
         '200':
-          description: Informazioni dettagliate della pendenza
+          description: Pendenza aggiornata. Informazioni dettagliate della pendenza
+          headers:
+            GovPay-Warning:
+              $ref: '#/components/headers/GovPay-Warning'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendenzaCreata'
+        '201':
+          description: Pendenza creata. Informazioni dettagliate della pendenza
+          headers:
+            GovPay-Warning:
+              $ref: '#/components/headers/GovPay-Warning'
           content:
             application/json:
               schema:
@@ -836,6 +851,18 @@ components:
       schema:
         type: string
   headers:
+    GovPay-Warning:
+      description: |-
+        Presente quando la richiesta e' riuscita con una limitazione. Il valore inizia con un
+        codice, seguito da parametri `chiave=valore` separati da `;` (solo caratteri ASCII);
+        piu' avvisi sono separati da virgola. Codici:
+        - `POSIZIONE_NON_PUBBLICATA`: richiesta la stampa (`stampaAvviso=true`), ma la posizione
+          della pendenza ha una data di pubblicazione successiva alla data odierna. La scrittura
+          e' completata, l'avviso non e' generato e `pdf` e' omesso. Parametro
+          `dataPubblicazione` (aaaa-mm-gg).
+      schema:
+        type: string
+      example: POSIZIONE_NON_PUBBLICATA; dataPubblicazione=2026-12-12
     X-RateLimit-Limit:
       description: The number of allowed requests in the current period
       schema:

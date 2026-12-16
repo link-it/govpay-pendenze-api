@@ -102,6 +102,12 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("${govpay.pendenze.api.v2.base-path:}")
 public class PendenzaV2Controller implements PendenzeApi {
 
+    /** Header di risposta che segnala una richiesta riuscita con una limitazione. */
+    static final String HEADER_WARNING = "GovPay-Warning";
+
+    /** Codice di {@link #HEADER_WARNING}: avviso non stampato, posizione non ancora pubblicata. */
+    static final String WARNING_POSIZIONE_NON_PUBBLICATA = "POSIZIONE_NON_PUBBLICATA";
+
     /** Unico ordinamento di default del legacy ({@code ListaPendenzeDTO.addDefaultSort}). */
     private static final String ORDINAMENTO_DI_DEFAULT = "dataCreazione";
 
@@ -807,6 +813,12 @@ public class PendenzaV2Controller implements PendenzeApi {
      * {@code PendenzaController#getStampaPendenza} (v3-nativo), con gli stessi due guard
      * (bollo MBT, anagrafica debitore assente) che qui diventano un 422 sull'intera
      * richiesta se il chiamante ha esplicitamente domandato il PDF.</p>
+     *
+     * <p>Se la posizione, dopo la scrittura, ha una {@code dataPubblicazione} successiva alla
+     * data odierna, il PDF non e' generato: la scrittura riesce, {@code pdf} e' omesso e
+     * l'header {@value #HEADER_WARNING} riporta
+     * {@code POSIZIONE_NON_PUBBLICATA; dataPubblicazione=<aaaa-mm-gg>}. Il controllo precede
+     * quelli sul bollo e sull'anagrafica del debitore.</p>
      */
     @Override
     @Transactional
@@ -848,10 +860,19 @@ public class PendenzaV2Controller implements PendenzeApi {
         // UUID: deliberatamente sempre null (decisione di progetto) -- popolato solo da
         // flussi di pagamento online/sessione (portale/app), mai da una creazione/
         // aggiornamento da gestionale via addPendenza.
+        HttpHeaders intestazioni = new HttpHeaders();
         if (Boolean.TRUE.equals(stampaAvviso)) {
-            risposta.setPdf(generaPdfAvviso(pendenzaFinale));
+            Optional<LocalDate> pubblicazioneFutura = PubblicazionePosizione
+                    .pubblicazioneFutura(posizioneDebitoriaService, pendenzaFinale);
+            if (pubblicazioneFutura.isPresent()) {
+                intestazioni.add(HEADER_WARNING, WARNING_POSIZIONE_NON_PUBBLICATA + "; dataPubblicazione="
+                        + pubblicazioneFutura.get());
+            } else {
+                risposta.setPdf(generaPdfAvviso(pendenzaFinale));
+            }
         }
-        return ResponseEntity.status(creata ? HttpStatus.CREATED : HttpStatus.OK).body(risposta);
+        return ResponseEntity.status(creata ? HttpStatus.CREATED : HttpStatus.OK).headers(intestazioni)
+                .body(risposta);
     }
 
     /**

@@ -1,6 +1,8 @@
 package it.govpay.pendenze.avviso;
 
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Optional;
 
 import it.govpay.pendenze.entity.Pendenza;
 import it.govpay.pendenze.entity.PosizioneDebitoria;
@@ -15,6 +17,18 @@ public final class PubblicazionePosizione {
     private static final DateTimeFormatter FORMATO_DATA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private PubblicazionePosizione() {
+    }
+
+    /**
+     * Data di pubblicazione della posizione della pendenza, se successiva alla data odierna;
+     * vuota se la posizione e' pubblicata o se la pendenza non ha opzione di pagamento.
+     */
+    public static Optional<LocalDate> pubblicazioneFutura(PosizioneDebitoriaService service, Pendenza pendenza) {
+        if (pendenza.getOpzionePagamento() == null) {
+            return Optional.empty();
+        }
+        PosizioneDebitoria posizione = pendenza.getOpzionePagamento().getPosizioneDebitoria();
+        return service.isPubblicata(posizione) ? Optional.empty() : Optional.of(posizione.getDataPubblicazione());
     }
 
     /**

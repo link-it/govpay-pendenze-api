@@ -11,6 +11,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -110,11 +111,14 @@ class AddPendenzaControllerTest {
      *  rilevante per questa classe di test (nessun parsing lato GovPay). */
     private static HttpServer stampeStub;
     private static final byte[] FINTO_PDF = "%PDF-finto-per-test".getBytes(StandardCharsets.UTF_8);
+    private static final java.util.concurrent.atomic.AtomicInteger CHIAMATE_STAMPE =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     @BeforeAll
     static void avviaStampeStub() throws IOException {
         stampeStub = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         stampeStub.createContext("/standard", exchange -> {
+            CHIAMATE_STAMPE.incrementAndGet();
             exchange.getResponseHeaders().add("Content-Type", "application/pdf");
             exchange.sendResponseHeaders(200, FINTO_PDF.length);
             try (OutputStream os = exchange.getResponseBody()) {
@@ -1230,6 +1234,114 @@ class AddPendenzaControllerTest {
                 .content(corpoBase("con stampa avviso", 16.00, "voce-pdf-1")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.pdf").value(not(blankOrNullString())));
+    }
+
+    private ResultActions putConStampa(String idPendenza, String corpo) throws Exception {
+        return mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}?stampaAvviso=true", PRINCIPAL, idPendenza)
+                .contentType(MediaType.APPLICATION_JSON).content(corpo));
+    }
+
+    private static String warningNonPubblicata(java.time.LocalDate data) {
+        return "POSIZIONE_NON_PUBBLICATA; dataPubblicazione=" + data;
+    }
+
+    @Test
+    @DisplayName("stampaAvviso=true in creazione con pubblicazione futura: 201, pendenza salvata, nessun pdf, "
+            + "GovPay-Warning con la data, nessuna chiamata a govpay-stampe")
+    void stampaAvvisoCreazioneConPubblicazioneFutura() throws Exception {
+        java.time.LocalDate futura = java.time.LocalDate.now().plusDays(3);
+        CHIAMATE_STAMPE.set(0);
+
+        putConStampa("pend-pdf-fut-1", conCampi(corpoBase("futura", 16.00, "voce-pdf-fut-1"),
+                "\"dataPubblicazione\": \"" + futura + "\""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pdf").doesNotExist())
+                .andExpect(jsonPath("$.numeroAvviso").value(not(blankOrNullString())))
+                .andExpect(header().string("GovPay-Warning", warningNonPubblicata(futura)));
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, CHIAMATE_STAMPE.get());
+        org.junit.jupiter.api.Assertions.assertEquals(futura, inTransazioneDiLettura(() -> pendenzaRepository
+                .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(idApplicazione, "pend-pdf-fut-1")
+                .orElseThrow().getOpzionePagamento().getPosizioneDebitoria().getDataPubblicazione()));
+    }
+
+    @Test
+    @DisplayName("stampaAvviso=true in aggiornamento senza dataPubblicazione: vale la data futura gia' salvata, "
+            + "200 senza pdf e con GovPay-Warning")
+    void stampaAvvisoAggiornamentoConDataEreditata() throws Exception {
+        java.time.LocalDate futura = java.time.LocalDate.now().plusDays(4);
+        putPendenza("pend-pdf-fut-2", conCampi(corpoBase("originale", 16.00, "voce-pdf-fut-2"),
+                "\"dataPubblicazione\": \"" + futura + "\"")).andExpect(status().isCreated());
+        CHIAMATE_STAMPE.set(0);
+
+        putConStampa("pend-pdf-fut-2", corpoBase("aggiornata", 20.00, "voce-pdf-fut-2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pdf").doesNotExist())
+                .andExpect(header().string("GovPay-Warning", warningNonPubblicata(futura)));
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, CHIAMATE_STAMPE.get());
+        org.junit.jupiter.api.Assertions.assertEquals(20.0, leggi("pend-pdf-fut-2").getImporto());
+    }
+
+    @Test
+    @DisplayName("stampaAvviso=true in aggiornamento che cambia la dataPubblicazione: si usa la data dopo "
+            + "l'aggiornamento (futura: GovPay-Warning con la nuova data; odierna: pdf)")
+    void stampaAvvisoAggiornamentoConDataModificata() throws Exception {
+        java.time.LocalDate oggi = java.time.LocalDate.now();
+        String base = corpoBase("pubb", 16.00, "voce-pdf-fut-3");
+        putPendenza("pend-pdf-fut-3", conCampi(base, "\"dataPubblicazione\": \"" + oggi.plusDays(5) + "\""))
+                .andExpect(status().isCreated());
+
+        putConStampa("pend-pdf-fut-3", conCampi(base, "\"dataPubblicazione\": \"" + oggi.plusDays(2) + "\""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pdf").doesNotExist())
+                .andExpect(header().string("GovPay-Warning", warningNonPubblicata(oggi.plusDays(2))));
+
+        CHIAMATE_STAMPE.set(0);
+        putConStampa("pend-pdf-fut-3", conCampi(base, "\"dataPubblicazione\": \"" + oggi + "\""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pdf").value(not(blankOrNullString())))
+                .andExpect(header().doesNotExist("GovPay-Warning"));
+        org.junit.jupiter.api.Assertions.assertEquals(1, CHIAMATE_STAMPE.get());
+    }
+
+    @Test
+    @DisplayName("stampaAvviso=true con dataPubblicazione odierna o assente: pdf e nessun GovPay-Warning")
+    void stampaAvvisoConPosizionePubblicata() throws Exception {
+        putConStampa("pend-pdf-oggi", conCampi(corpoBase("oggi", 16.00, "voce-pdf-oggi"),
+                "\"dataPubblicazione\": \"" + java.time.LocalDate.now() + "\""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pdf").value(not(blankOrNullString())))
+                .andExpect(header().doesNotExist("GovPay-Warning"));
+        putConStampa("pend-pdf-assente", corpoBase("assente", 16.00, "voce-pdf-assente"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pdf").value(not(blankOrNullString())))
+                .andExpect(header().doesNotExist("GovPay-Warning"));
+    }
+
+    @Test
+    @DisplayName("senza stampaAvviso, pubblicazione futura: risposta invariata, nessun GovPay-Warning")
+    void senzaStampaAvvisoNessunWarning() throws Exception {
+        putPendenza("pend-pdf-fut-4", conCampi(corpoBase("futura", 16.00, "voce-pdf-fut-4"),
+                "\"dataPubblicazione\": \"" + java.time.LocalDate.now().plusDays(3) + "\""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pdf").doesNotExist())
+                .andExpect(header().doesNotExist("GovPay-Warning"));
+    }
+
+    @Test
+    @DisplayName("pubblicazione futura e anagrafica del debitore assente: il controllo di pubblicazione precede "
+            + "quello della stampa, 201 con GovPay-Warning invece di 422")
+    void pubblicazioneFuturaPrecedeGliErroriDiStampa() throws Exception {
+        java.time.LocalDate futura = java.time.LocalDate.now().plusDays(3);
+        String senzaAnagrafica = corpoBase("anonimo", 16.00, "voce-pdf-fut-5")
+                .replace(", \"anagrafica\": \"Mario Rossi\"", "");
+
+        putConStampa("pend-pdf-fut-5", conCampi(senzaAnagrafica, "\"dataPubblicazione\": \"" + futura + "\""))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("GovPay-Warning", warningNonPubblicata(futura)));
+        putConStampa("pend-pdf-anon", senzaAnagrafica.replace("voce-pdf-fut-5", "voce-pdf-anon"))
+                .andExpect(status().isUnprocessableContent());
     }
 
     private String corpoConDocumento(String causale, double importo, String idVocePendenza, String identificativo,
