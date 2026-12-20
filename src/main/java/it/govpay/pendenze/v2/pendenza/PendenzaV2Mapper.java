@@ -125,7 +125,7 @@ public class PendenzaV2Mapper {
         dto.setDataCaricamento(entity.getDataCreazione().toLocalDate());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
         dto.setDataScadenza(
-                entity.getDataScadenzaAvviso() == null ? null : entity.getDataScadenzaAvviso().toLocalDate());
+                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
         dto.setAnnoRiferimento(entity.getCodAnnoTributario() == null ? null
                 : Integer.valueOf(entity.getCodAnnoTributario()));
         dto.setCartellaPagamento(entity.getCodLotto());
@@ -197,7 +197,7 @@ public class PendenzaV2Mapper {
         dto.setDataCaricamento(entity.getDataCreazione().toLocalDate());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
         dto.setDataScadenza(
-                entity.getDataScadenzaAvviso() == null ? null : entity.getDataScadenzaAvviso().toLocalDate());
+                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
         dto.setAnnoRiferimento(entity.getCodAnnoTributario() == null ? null
                 : Integer.valueOf(entity.getCodAnnoTributario()));
         dto.setCartellaPagamento(entity.getCodLotto());
@@ -271,7 +271,7 @@ public class PendenzaV2Mapper {
         dto.setNumeroAvviso(entity.getNumeroAvviso());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
         dto.setDataScadenza(
-                entity.getDataScadenzaAvviso() == null ? null : entity.getDataScadenzaAvviso().toLocalDate());
+                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
         dto.setDataPagamento(entity.getDataPagamento() == null ? null : entity.getDataPagamento().toLocalDate());
         dto.setDescrizione(risolviDescrizioneAvviso(entity));
         dto.setTassonomiaAvviso(entity.getTassonomiaAvviso() == null ? null
@@ -308,10 +308,10 @@ public class PendenzaV2Mapper {
     /** Stessa soglia del legacy ({@code DateUtils.CONTROLLO_SCADENZA}, mezzanotte del giorno
      *  indicato: una pendenza e' scaduta solo dal giorno DOPO {@code dataScadenzaAvviso}). */
     private boolean isScaduta(Pendenza entity) {
-        if (entity.getDataScadenzaAvviso() == null) {
+        if (entity.getDataScadenza() == null) {
             return false;
         }
-        return entity.getDataScadenzaAvviso().toLocalDate().isBefore(java.time.LocalDate.now(clock));
+        return entity.getDataScadenza().toLocalDate().isBefore(java.time.LocalDate.now(clock));
     }
 
     /** Il soggetto pagatore v2 e' il debitore dell'opzione della pendenza. */

@@ -349,14 +349,14 @@ class GetAvvisoControllerTest {
     }
 
     @Test
-    @DisplayName("JSON, pendenza NON_ESEGUITO con dataScadenzaAvviso nel passato: stato SCADUTA")
+    @DisplayName("JSON, pendenza NON_ESEGUITO con dataScadenza nel passato: stato SCADUTA")
     void jsonNonEseguitaScadutaRestituisceScaduta() throws Exception {
         String numeroAvviso = creaPendenza("pend-avv-4", "DOC-AVV-4");
         Pendenza pendenza = pendenzaRepository
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(idApplicazioneCorrente(),
                         "pend-avv-4")
                 .orElseThrow();
-        pendenza.setDataScadenzaAvviso(java.time.OffsetDateTime.now().minusDays(10));
+        pendenza.setDataScadenza(java.time.OffsetDateTime.now().minusDays(10));
         pendenzaRepository.save(pendenza);
 
         mockMvc.perform(get(PATH, ID_DOMINIO, numeroAvviso).accept(MediaType.APPLICATION_JSON))

@@ -859,7 +859,7 @@ public class PosizioneDebitoriaMapper {
         pendenza.setImporto(dto.getImporto().doubleValue());
         pendenza.setNumeroAvviso(dto.getNumeroAvviso());
         pendenza.setDataValidita(aInizioGiorno(dto.getDataValidita()));
-        pendenza.setDataScadenzaAvviso(aInizioGiorno(dto.getDataScadenzaAvviso()));
+        pendenza.setDataScadenza(aInizioGiorno(dto.getDataScadenzaAvviso()));
         pendenza.setCausaleVersamento(dto.getCausale());
 
         for (NuovaVocePendenza voce : dto.getVoci()) {
@@ -1308,7 +1308,7 @@ public class PosizioneDebitoriaMapper {
         dto.setDataCaricamento(entity.getDataCreazione().toLocalDate());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
         dto.setDataScadenzaAvviso(
-                entity.getDataScadenzaAvviso() == null ? null : entity.getDataScadenzaAvviso().toLocalDate());
+                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
         dto.setSpeseNotificaSendImporto(
                 entity.getSendImportoTotale() == null ? null : BigDecimal.valueOf(entity.getSendImportoTotale()));
         dto.setSpeseNotificaSendDataAggiornamento(entity.getSendDataAggiornamento());
@@ -1352,7 +1352,7 @@ public class PosizioneDebitoriaMapper {
         dto.setDataCaricamento(entity.getDataCreazione().toLocalDate());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
         dto.setDataScadenzaAvviso(
-                entity.getDataScadenzaAvviso() == null ? null : entity.getDataScadenzaAvviso().toLocalDate());
+                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
         dto.setSpeseNotificaSendImporto(
                 entity.getSendImportoTotale() == null ? null : BigDecimal.valueOf(entity.getSendImportoTotale()));
         dto.setSpeseNotificaSendDataAggiornamento(entity.getSendDataAggiornamento());
@@ -1393,7 +1393,7 @@ public class PosizioneDebitoriaMapper {
         dto.setDataCaricamento(entity.getDataCreazione().toLocalDate());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
         dto.setDataScadenzaAvviso(
-                entity.getDataScadenzaAvviso() == null ? null : entity.getDataScadenzaAvviso().toLocalDate());
+                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
         dto.setSpeseNotificaSendImporto(
                 entity.getSendImportoTotale() == null ? null : BigDecimal.valueOf(entity.getSendImportoTotale()));
         dto.setSpeseNotificaSendDataAggiornamento(entity.getSendDataAggiornamento());

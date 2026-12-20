@@ -22,8 +22,8 @@ public final class AvvisoMapper {
      * YAML v3).
      */
     static LocalDate resolveDataScadenza(Pendenza pendenza) {
-        if (pendenza.getDataScadenzaAvviso() != null) {
-            return pendenza.getDataScadenzaAvviso().toLocalDate();
+        if (pendenza.getDataScadenza() != null) {
+            return pendenza.getDataScadenza().toLocalDate();
         }
         return pendenza.getOpzionePagamento().getDataScadenza();
     }

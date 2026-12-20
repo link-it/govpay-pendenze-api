@@ -172,16 +172,16 @@ class PendenzaV2MapperTest {
     }
 
     @Test
-    @DisplayName("NON_ESEGUITO con dataScadenzaAvviso nel passato -> SCADUTA, altrimenti NON_ESEGUITA")
+    @DisplayName("NON_ESEGUITO con dataScadenza nel passato -> SCADUTA, altrimenti NON_ESEGUITA")
     void nonEseguitoScadutaOMeno() {
         confAnagraficaBase();
         Pendenza passata = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
-        passata.setDataScadenzaAvviso(OffsetDateTime.now().minusDays(1));
+        passata.setDataScadenza(OffsetDateTime.now().minusDays(1));
         assertThat(mapper.toDto(passata, List.of(), List.of()).getStato())
                 .isEqualTo(it.govpay.pendenze.v2.api.model.StatoPendenza.SCADUTA);
 
         Pendenza futura = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
-        futura.setDataScadenzaAvviso(OffsetDateTime.now().plusDays(1));
+        futura.setDataScadenza(OffsetDateTime.now().plusDays(1));
         assertThat(mapper.toDto(futura, List.of(), List.of()).getStato())
                 .isEqualTo(it.govpay.pendenze.v2.api.model.StatoPendenza.NON_ESEGUITA);
     }

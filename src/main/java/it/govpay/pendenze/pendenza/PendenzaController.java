@@ -292,7 +292,7 @@ public class PendenzaController implements PendenzeApi {
      */
     private static final Map<String, String> CAMPI_ORDINABILI = Map.of(
             "dataCreazione", "dataCreazione",
-            "dataScadenzaAvviso", "dataScadenzaAvviso",
+            "dataScadenzaAvviso", "dataScadenza",
             "importo", "importo");
 
     /**

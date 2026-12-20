@@ -121,7 +121,7 @@ public class PendenzaV2Controller implements PendenzeApi {
     private static final Map<String, String> CAMPI_ORDINABILI = Map.of(
             "dataCaricamento", "dataCreazione",
             "dataValidita", "dataValidita",
-            "dataScadenza", "dataScadenzaAvviso",
+            "dataScadenza", "dataScadenza",
             "stato", "stato");
 
     private final PosizioneDebitoriaService posizioneDebitoriaService;
