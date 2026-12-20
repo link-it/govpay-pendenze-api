@@ -77,6 +77,9 @@ class FindPendenzeV2ControllerTest {
     }
 
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Autowired
     private MockMvc mockMvc;
 
     @Autowired
@@ -521,5 +524,57 @@ class FindPendenzeV2ControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.risultati.length()").value(1))
                 .andExpect(jsonPath("$.prossimiRisultati").doesNotExist());
+    }
+
+    /** Scadenza della pendenza e dell'opzione, come giorni di gennaio 2030, di una pendenza gia' creata. */
+    private void impostaScadenze(String idPendenza, Integer giornoPendenza, Integer giornoOpzione) {
+        Pendenza pendenza = pendenzaCreata(idPendenza);
+        pendenza.setDataScadenza(giornoPendenza == null ? null
+                : java.time.LocalDate.of(2030, 1, giornoPendenza).atTime(12, 0)
+                        .atZone(java.time.ZoneId.of("Europe/Rome")).toOffsetDateTime());
+        pendenzaRepository.save(pendenza);
+        jdbc.update("UPDATE opzioni_pagamento SET data_scadenza = ? WHERE id = (SELECT id_opzione_pagamento "
+                + "FROM versamenti WHERE id = ?)",
+                giornoOpzione == null ? null : java.sql.Date.valueOf(java.time.LocalDate.of(2030, 1, giornoOpzione)),
+                pendenza.getId());
+    }
+
+    @Test
+    @DisplayName("GET /v2/pendenze ordina per dataScadenza sulla scadenza effettiva riportata nel JSON, "
+            + "senza scadenza in fondo, e la paginazione non salta ne' ripete")
+    void findPendenzeOrdinaPerScadenzaEffettiva() throws Exception {
+        creaPendenza("pos-ord-a", "ord-a");
+        creaPendenza("pos-ord-b", "ord-b");
+        creaPendenza("pos-ord-c", "ord-c");
+        creaPendenza("pos-ord-d", "ord-d");
+        impostaScadenze("ord-a", 12, 2);
+        impostaScadenze("ord-b", 8, 16);
+        impostaScadenze("ord-c", null, null);
+        impostaScadenze("ord-d", 8, 8);
+
+        mockMvc.perform(get("/v2/pendenze").queryParam("ordinamento", "+dataScadenza"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.risultati[*].idPendenza").value(
+                        org.hamcrest.Matchers.contains("ord-a", "ord-b", "ord-d", "ord-c")))
+                .andExpect(jsonPath("$.risultati[0].dataScadenza").value("2030-01-02"))
+                .andExpect(jsonPath("$.risultati[1].dataScadenza").value("2030-01-08"));
+
+        mockMvc.perform(get("/v2/pendenze").queryParam("ordinamento", "-dataScadenza"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.risultati[*].idPendenza").value(
+                        org.hamcrest.Matchers.contains("ord-b", "ord-d", "ord-a", "ord-c")));
+
+        for (boolean conMetadati : new boolean[] {true, false}) {
+            java.util.List<String> viste = new java.util.ArrayList<>();
+            for (int pagina = 1; pagina <= 4; pagina++) {
+                String json = mockMvc.perform(get("/v2/pendenze").queryParam("ordinamento", "+dataScadenza")
+                                .queryParam("pagina", String.valueOf(pagina))
+                                .queryParam("risultatiPerPagina", "1")
+                                .queryParam("metadatiPaginazione", String.valueOf(conMetadati)))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+                viste.add(com.jayway.jsonpath.JsonPath.read(json, "$.risultati[0].idPendenza"));
+            }
+            org.assertj.core.api.Assertions.assertThat(viste).containsExactly("ord-a", "ord-b", "ord-d", "ord-c");
+        }
     }
 }
