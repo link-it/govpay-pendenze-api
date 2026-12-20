@@ -2,10 +2,12 @@ package it.govpay.pendenze.avviso;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 
 import it.govpay.common.entity.DominioEntity;
 import it.govpay.common.entity.StazioneEntity;
 import it.govpay.common.utils.IuvUtils;
+import it.govpay.pendenze.entity.OpzionePagamento;
 import it.govpay.pendenze.entity.Pendenza;
 
 /**
@@ -18,14 +20,24 @@ public final class AvvisoMapper {
     }
 
     /**
-     * Se assente sulla pendenza, si usa la scadenza dell'opzione di pagamento (semantica dello
-     * YAML v3).
+     * Data di scadenza da stampare sull'avviso, vuota se l'avviso non ne riporta alcuna. Precedenza
+     * di {@link DataAvvisoPagamento#risolviDataAvviso}.
+     *
+     * @param input dati di input della stampa, {@code null} se non ce ne sono
+     * @param giorniValiditaSenzaData giorni da sommare alla data di creazione in mancanza di ogni
+     *     altra data, {@code null} per non applicare il passo
      */
-    static LocalDate resolveDataScadenza(Pendenza pendenza) {
-        if (pendenza.getDataScadenzaAvviso() != null) {
-            return pendenza.getDataScadenzaAvviso().toLocalDate();
-        }
-        return pendenza.getOpzionePagamento().getDataScadenza();
+    public static LocalDate resolveDataScadenza(Pendenza pendenza, InputDataAvviso input,
+            Integer giorniValiditaSenzaData) {
+        OpzionePagamento opzione = pendenza.getOpzionePagamento();
+        return DataAvvisoPagamento.risolviDataAvviso(input, pendenza.getProprieta(),
+                aGiorno(pendenza.getDataValidita()), aGiorno(pendenza.getDataScadenza()),
+                opzione == null ? null : opzione.getDataScadenza(), aGiorno(pendenza.getDataCreazione()),
+                giorniValiditaSenzaData).orElse(null);
+    }
+
+    private static LocalDate aGiorno(OffsetDateTime data) {
+        return data == null ? null : data.toLocalDate();
     }
 
     public static String buildQrcode(Pendenza pendenza, DominioEntity dominio) {

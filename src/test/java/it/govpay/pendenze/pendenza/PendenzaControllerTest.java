@@ -842,7 +842,7 @@ class PendenzaControllerTest {
     }
 
     @Test
-    @DisplayName("PUT /pendenze/{idA2A}/{idPendenza} aggiorna dataScadenzaAvviso/dataValidita, "
+    @DisplayName("PUT /pendenze/{idA2A}/{idPendenza} aggiorna dataScadenza/dataValidita, "
             + "leggibili dalla GET successiva; omesse nel body le azzera (sostituzione integrale)")
     void updatePendenzaAggiornaDateConSuccesso() throws Exception {
         creaPosizioneConPendenza("pos-patch-pendenza-date", "12345678901", "pendenza-patch-date");
@@ -852,7 +852,7 @@ class PendenzaControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "idPendenza": "pendenza-patch-date", "idTipoPendenza": "DIRITTI_SEGRETERIA",
-                                  "importo": 16.00, "dataScadenzaAvviso": "2027-01-15",
+                                  "importo": 16.00, "dataScadenza": "2027-01-15",
                                   "dataValidita": "2027-01-10",
                                   "voci": [ { "tipoRiferimento": "RIFERIMENTO_ENTRATA",
                                               "idVocePendenza": "voce-pendenza-patch-date", "importo": 16.00,
@@ -861,7 +861,7 @@ class PendenzaControllerTest {
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pendenza-patch-date"))
-                .andExpect(jsonPath("$.dataScadenzaAvviso").value("2027-01-15"))
+                .andExpect(jsonPath("$.dataScadenza").value("2027-01-15"))
                 .andExpect(jsonPath("$.dataValidita").value("2027-01-10"));
 
         mockMvc.perform(MockMvcRequestBuilders.put("/pendenze/{idA2A}/{idPendenza}", "A2A-TEST",
@@ -877,7 +877,7 @@ class PendenzaControllerTest {
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pendenza-patch-date"))
-                .andExpect(jsonPath("$.dataScadenzaAvviso").doesNotExist())
+                .andExpect(jsonPath("$.dataScadenza").doesNotExist())
                 .andExpect(jsonPath("$.dataValidita").doesNotExist());
     }
 

@@ -62,6 +62,7 @@ import it.govpay.pendenze.repository.RptRepository;
 import it.govpay.pendenze.security.AclAuthorizer;
 import it.govpay.pendenze.security.AutorizzazioneApplicazione;
 import it.govpay.pendenze.security.CurrentApplicazioneService;
+import it.govpay.pendenze.scadenza.OrdinamentoScadenza;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.v2.api.model.Avviso;
 import it.govpay.pendenze.v2.api.model.LinguaSecondaria;
@@ -102,20 +103,27 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("${govpay.pendenze.api.v2.base-path:}")
 public class PendenzaV2Controller implements PendenzeApi {
 
+    /** Header di risposta che segnala una richiesta riuscita con una limitazione. */
+    static final String HEADER_WARNING = "GovPay-Warning";
+
+    /** Codice di {@link #HEADER_WARNING}: avviso non stampato, posizione non ancora pubblicata. */
+    static final String WARNING_POSIZIONE_NON_PUBBLICATA = "POSIZIONE_NON_PUBBLICATA";
+
     /** Unico ordinamento di default del legacy ({@code ListaPendenzeDTO.addDefaultSort}). */
     private static final String ORDINAMENTO_DI_DEFAULT = "dataCreazione";
 
     /**
      * I 4 campi ordinabili del legacy per questo endpoint ({@code ListaPendenzeDTO}, costruttore):
      * nome esterno (quello nell'URL, formato {@code +campo}/{@code -campo}) → percorso JPA su
-     * {@link Pendenza}. {@code stato} e' il valore grezzo persistito ({@code Pendenza.stato}),
+     * {@link Pendenza}; {@code dataScadenza} ordina per la scadenza effettiva, la stessa riportata nel
+     * JSON ({@link OrdinamentoScadenza}). {@code stato} e' il valore grezzo persistito ({@code Pendenza.stato}),
      * non lo stato derivato di visualizzazione ({@link PendenzaV2Mapper#risolviStato}) — stesso
      * principio del legacy, che ordina sulla colonna fisica {@code STATO_VERSAMENTO}.
      */
     private static final Map<String, String> CAMPI_ORDINABILI = Map.of(
             "dataCaricamento", "dataCreazione",
             "dataValidita", "dataValidita",
-            "dataScadenza", "dataScadenzaAvviso",
+            "dataScadenza", OrdinamentoScadenza.SCADENZA_EFFETTIVA,
             "stato", "stato");
 
     private final PosizioneDebitoriaService posizioneDebitoriaService;
@@ -331,7 +339,7 @@ public class PendenzaV2Controller implements PendenzeApi {
 
     /**
      * Traduce l'enum v2 {@code StatoPendenza} nelle condizioni di basso livello su
-     * {@code Pendenza.stato}/{@code statoPagamento}/{@code dataScadenzaAvviso} — replica ESATTA
+     * {@code Pendenza.stato}/{@code statoPagamento}/{@code dataScadenza} — replica ESATTA
      * delle condizioni SQL del legacy ({@code VersamentoFilter.toExpressionEngine}), asimmetrie e
      * bug compresi (decisione del committente, vedi memoria
      * {@code feedback_wrapper_v2_fedelta_legacy}):
@@ -352,7 +360,7 @@ public class PendenzaV2Controller implements PendenzeApi {
      * statoPagamento=INCASSATO} — simmetrico con la lettura singola.</li>
      * <li>{@code NON_ESEGUITA}/{@code SCADUTA}: {@code stato=NON_ESEGUITO} + rispettivamente non
      * scaduta/scaduta, stessa soglia di {@link PendenzaV2Mapper#isScaduta} (scaduta solo dal
-     * giorno DOPO {@code dataScadenzaAvviso}); {@code NON_ESEGUITA} esclude le pendenze non
+     * giorno DOPO la scadenza); {@code NON_ESEGUITA} esclude le pendenze non
      * pubblicate.</li>
      * <li>{@code NON_PUBBLICATA}: {@code stato=NON_ESEGUITO} con posizione a data di pubblicazione
      * futura.</li>
@@ -807,6 +815,12 @@ public class PendenzaV2Controller implements PendenzeApi {
      * {@code PendenzaController#getStampaPendenza} (v3-nativo), con gli stessi due guard
      * (bollo MBT, anagrafica debitore assente) che qui diventano un 422 sull'intera
      * richiesta se il chiamante ha esplicitamente domandato il PDF.</p>
+     *
+     * <p>Se la posizione, dopo la scrittura, ha una {@code dataPubblicazione} successiva alla
+     * data odierna, il PDF non e' generato: la scrittura riesce, {@code pdf} e' omesso e
+     * l'header {@value #HEADER_WARNING} riporta
+     * {@code POSIZIONE_NON_PUBBLICATA; dataPubblicazione=<aaaa-mm-gg>}. Il controllo precede
+     * quelli sul bollo e sull'anagrafica del debitore.</p>
      */
     @Override
     @Transactional
@@ -848,10 +862,19 @@ public class PendenzaV2Controller implements PendenzeApi {
         // UUID: deliberatamente sempre null (decisione di progetto) -- popolato solo da
         // flussi di pagamento online/sessione (portale/app), mai da una creazione/
         // aggiornamento da gestionale via addPendenza.
+        HttpHeaders intestazioni = new HttpHeaders();
         if (Boolean.TRUE.equals(stampaAvviso)) {
-            risposta.setPdf(generaPdfAvviso(pendenzaFinale));
+            Optional<LocalDate> pubblicazioneFutura = PubblicazionePosizione
+                    .pubblicazioneFutura(posizioneDebitoriaService, pendenzaFinale);
+            if (pubblicazioneFutura.isPresent()) {
+                intestazioni.add(HEADER_WARNING, WARNING_POSIZIONE_NON_PUBBLICATA + "; dataPubblicazione="
+                        + pubblicazioneFutura.get());
+            } else {
+                risposta.setPdf(generaPdfAvviso(pendenzaFinale));
+            }
         }
-        return ResponseEntity.status(creata ? HttpStatus.CREATED : HttpStatus.OK).body(risposta);
+        return ResponseEntity.status(creata ? HttpStatus.CREATED : HttpStatus.OK).headers(intestazioni)
+                .body(risposta);
     }
 
     /**

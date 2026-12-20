@@ -92,7 +92,7 @@ import it.govpay.pendenze.web.AnagraficaNonTrovataException;
  * <li><b>Update (idPendenza gia' esistente)</b>: nessuna logica qui, si limita a tradurre il
  * body in {@link AggiornamentoPendenza} per {@link PosizioneDebitoriaService#aggiornaPendenza}
  * — quel metodo di libreria tocca SOLO i campi della pendenza stessa (importo, numeroAvviso
- * se non gia' assegnato, dataValidita, dataScadenzaAvviso, voci). <b>Deviazione consapevole
+ * se non gia' assegnato, dataValidita, dataScadenza, voci). <b>Deviazione consapevole
  * dal legacy</b>: {@code documento}/{@code soggettoPagatore} dichiarati nel body di un PUT di
  * aggiornamento sono IGNORATI, non applicati e non un errore — il legacy li sovrascriverebbe
  * ("ultima scrittura vince"), qui si riusa deliberatamente il metodo di libreria cosi'

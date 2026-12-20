@@ -122,6 +122,9 @@ class GetAvvisoControllerTest {
     private MockMvc mockMvc;
 
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Autowired
     private ApplicazioneRepository applicazioneRepository;
 
     @Autowired
@@ -349,18 +352,38 @@ class GetAvvisoControllerTest {
     }
 
     @Test
-    @DisplayName("JSON, pendenza NON_ESEGUITO con dataScadenzaAvviso nel passato: stato SCADUTA")
+    @DisplayName("JSON, pendenza NON_ESEGUITO con dataScadenza nel passato: stato SCADUTA")
     void jsonNonEseguitaScadutaRestituisceScaduta() throws Exception {
         String numeroAvviso = creaPendenza("pend-avv-4", "DOC-AVV-4");
         Pendenza pendenza = pendenzaRepository
                 .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(idApplicazioneCorrente(),
                         "pend-avv-4")
                 .orElseThrow();
-        pendenza.setDataScadenzaAvviso(java.time.OffsetDateTime.now().minusDays(10));
+        pendenza.setDataScadenza(java.time.OffsetDateTime.now().minusDays(10));
         pendenzaRepository.save(pendenza);
 
         mockMvc.perform(get(PATH, ID_DOMINIO, numeroAvviso).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stato").value("SCADUTA"));
+    }
+
+    @Test
+    @DisplayName("JSON: dataScadenza e' la prima tra la pendenza e l'opzione; l'opzione scaduta da' SCADUTA")
+    void jsonDataScadenzaSegueLaScadenzaEffettiva() throws Exception {
+        String numeroAvviso = creaPendenza("pend-avv-6", "DOC-AVV-6");
+        Pendenza pendenza = pendenzaRepository
+                .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(idApplicazioneCorrente(),
+                        "pend-avv-6")
+                .orElseThrow();
+        java.time.LocalDate oggi = java.time.LocalDate.now();
+        pendenza.setDataScadenza(java.time.OffsetDateTime.now().plusDays(10));
+        pendenzaRepository.save(pendenza);
+        jdbc.update("UPDATE opzioni_pagamento SET data_scadenza = ? WHERE id = (SELECT id_opzione_pagamento "
+                + "FROM versamenti WHERE id = ?)", java.sql.Date.valueOf(oggi.minusDays(2)), pendenza.getId());
+
+        mockMvc.perform(get(PATH, ID_DOMINIO, numeroAvviso).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dataScadenza").value(oggi.minusDays(2).toString()))
                 .andExpect(jsonPath("$.stato").value("SCADUTA"));
     }
 

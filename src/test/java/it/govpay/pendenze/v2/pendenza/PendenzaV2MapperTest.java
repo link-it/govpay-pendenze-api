@@ -172,18 +172,61 @@ class PendenzaV2MapperTest {
     }
 
     @Test
-    @DisplayName("NON_ESEGUITO con dataScadenzaAvviso nel passato -> SCADUTA, altrimenti NON_ESEGUITA")
+    @DisplayName("NON_ESEGUITO con dataScadenza nel passato -> SCADUTA, altrimenti NON_ESEGUITA")
     void nonEseguitoScadutaOMeno() {
         confAnagraficaBase();
         Pendenza passata = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
-        passata.setDataScadenzaAvviso(OffsetDateTime.now().minusDays(1));
+        passata.setDataScadenza(OffsetDateTime.now().minusDays(1));
         assertThat(mapper.toDto(passata, List.of(), List.of()).getStato())
                 .isEqualTo(it.govpay.pendenze.v2.api.model.StatoPendenza.SCADUTA);
 
         Pendenza futura = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
-        futura.setDataScadenzaAvviso(OffsetDateTime.now().plusDays(1));
+        futura.setDataScadenza(OffsetDateTime.now().plusDays(1));
         assertThat(mapper.toDto(futura, List.of(), List.of()).getStato())
                 .isEqualTo(it.govpay.pendenze.v2.api.model.StatoPendenza.NON_ESEGUITA);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "pendenza {0}, opzione {1} -> {2}")
+    @org.junit.jupiter.params.provider.CsvSource(nullValues = "-", value = {
+            "10,  -,  10",
+            "10,  3,  3",
+            "3,   10, 3",
+            "-,   3,  3",
+            "-,   -,  -" })
+    @DisplayName("dataScadenza di dettaglio ed elenco: la prima tra pendenza e opzione")
+    void dataScadenzaEffettiva(Integer giorniPendenza, Integer giorniOpzione, Integer giorniAttesi) {
+        confAnagraficaBase();
+        java.time.LocalDate oggi = java.time.LocalDate.now();
+        Pendenza entity = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
+        entity.setDataScadenza(giorniPendenza == null ? null : OffsetDateTime.now().plusDays(giorniPendenza));
+        entity.getOpzionePagamento().setDataScadenza(giorniOpzione == null ? null : oggi.plusDays(giorniOpzione));
+        java.time.LocalDate attesa = giorniAttesi == null ? null : oggi.plusDays(giorniAttesi);
+
+        assertThat(mapper.toDto(entity, List.of(), List.of()).getDataScadenza()).isEqualTo(attesa);
+        assertThat(mapper.toIndexDto(entity).getDataScadenza()).isEqualTo(attesa);
+    }
+
+    @Test
+    @DisplayName("NON_ESEGUITO con la sola opzione di pagamento scaduta -> SCADUTA; scadenza dell'opzione "
+            + "di oggi -> NON_ESEGUITA; la scadenza della pendenza non scaduta non annulla quella dell'opzione")
+    void nonEseguitoScadutaPerLaScadenzaDellOpzione() {
+        confAnagraficaBase();
+        Pendenza opzioneScaduta = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
+        opzioneScaduta.getOpzionePagamento().setDataScadenza(java.time.LocalDate.now().minusDays(1));
+        assertThat(mapper.toDto(opzioneScaduta, List.of(), List.of()).getStato())
+                .isEqualTo(it.govpay.pendenze.v2.api.model.StatoPendenza.SCADUTA);
+
+        Pendenza opzioneDiOggi = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
+        opzioneDiOggi.getOpzionePagamento().setDataScadenza(java.time.LocalDate.now());
+        assertThat(mapper.toDto(opzioneDiOggi, List.of(), List.of()).getStato())
+                .isEqualTo(it.govpay.pendenze.v2.api.model.StatoPendenza.NON_ESEGUITA);
+
+        Pendenza pendenzaFuturaOpzionePassata = pendenzaBase(StatoPendenza.NON_ESEGUITO,
+                StatoPagamento.NON_PAGATO, false);
+        pendenzaFuturaOpzionePassata.setDataScadenza(OffsetDateTime.now().plusDays(30));
+        pendenzaFuturaOpzionePassata.getOpzionePagamento().setDataScadenza(java.time.LocalDate.now().minusDays(1));
+        assertThat(mapper.toDto(pendenzaFuturaOpzionePassata, List.of(), List.of()).getStato())
+                .isEqualTo(it.govpay.pendenze.v2.api.model.StatoPendenza.SCADUTA);
     }
 
     @Test

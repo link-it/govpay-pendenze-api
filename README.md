@@ -66,6 +66,8 @@ Le operazioni e il modello dei dati sono quelli della libreria [govpay-common-pe
 
 Quando un rifiuto corrisponde a un codice di esito di GovPay, la risposta di errore della v2 contiene, oltre ai campi di RFC 7807, `codice` (per esempio `VER_022`), `categoria` e `descrizione`. La risposta di `PUT /pendenze/{idA2A}/{idPendenza}` contiene i dati dell'avviso (`stato`, `importo`, `dataValidita`, `dataScadenza`, `descrizione`, `tassonomiaAvviso`, `qrcode`, `barcode`) e, se il documento è nella richiesta, `numeroDocumento`.
 
+La data di scadenza stampata sull'avviso in PDF (`getAvviso`, `getAvvisiDocumento`) segue la precedenza del core 3.10.x: `proprieta.nascondiDataScadenzaAvviso` a `true` non stampa alcuna scadenza; altrimenti si usa `proprieta.dataScandenzaAvviso`, poi `dataValidita`, poi `dataScadenza` della pendenza, poi la scadenza dell'opzione di pagamento e infine la data di creazione più `govpay.pendenze.v2.giorni-validita-pendenza-senza-data`, se valorizzata. Rispetto alle versioni precedenti, che stampavano la scadenza della pendenza o, in sua assenza, quella dell'opzione, il flag e la data nelle proprietà sono ora rispettati e una `dataValidita` valorizzata prevale sulla scadenza. Il JSON di elenco, dettaglio e `getAvviso` e la risposta di `PUT /pendenze/{idA2A}/{idPendenza}` riportano invece la `dataScadenza` effettiva, la prima tra quella della pendenza e quella della sua opzione di pagamento (la v2 non espone l'opzione): è la stessa data che decide lo stato `SCADUTA`, oltre la quale la pendenza non è più pagabile.
+
 Una voce di tipo bollo (`tipoBollo`, `hashDocumento`, `provinciaResidenza`) va caricata con `tipoContabilita` e `codiceContabilita`, che ne formano la tassonomia: senza, la richiesta è rifiutata con `400`.
 
 ### Amministrazione
@@ -156,7 +158,7 @@ Con i default l'API v3 risponde su `/v3/...` e la v2 su `/v2/...`. Le due versio
 | Proprietà | Variabile | Default | Descrizione |
 |-----------|-----------|---------|-------------|
 | `govpay.pendenze.v2.conversione-pagopa-v1.enable` | `PENDENZE_V2_CONVERSIONE_PAGOPA_V1_ENABLE` | `false` | Restituisce RPT e RT dei pagamenti più recenti (`ctReceipt`, `ctReceiptV2`) nel vecchio formato RPT/RT v1, per i client legati al formato storico. Con `false` sono restituite nel formato nativo |
-| `govpay.pendenze.v2.giorni-validita-pendenza-senza-data` | `PENDENZE_V2_GIORNI_VALIDITA_PENDENZA_SENZA_DATA` | - | Giorni di validità usati come scadenza quando una RPT viene ricostruita dalla RT e la pendenza non ha né data di validità né data di scadenza; senza valore la scadenza è il 31/12/2999 |
+| `govpay.pendenze.v2.giorni-validita-pendenza-senza-data` | `PENDENZE_V2_GIORNI_VALIDITA_PENDENZA_SENZA_DATA` | - | Giorni, dalla data di creazione, usati come scadenza quando non c'è nessun'altra data: per la scadenza della RPT ricostruita dalla RT (senza valore, il 31/12/2999) e per la data stampata sull'avviso in PDF, v2 e v3 (senza valore, nessuna scadenza) |
 
 ### Scritture concorrenti
 
@@ -251,6 +253,8 @@ Le proprietà `spring.datasource.hikari.connection-*` (es. `connection-timeout`)
 | `resilience4j.circuitbreaker.instances.stampe.ignore-exceptions` | - | `org.springframework.web.client.HttpClientErrorException` | Le risposte 4xx di govpay-stampe-api non aprono il circuito |
 
 Le chiamate verso govpay-stampe-api non vengono ritentate.
+
+La data di scadenza stampata sugli avvisi dell'API v3 segue la stessa precedenza. La `PersonalizzazioneAvviso` della richiesta può indicare `nascondiDataScadenzaAvviso`, che vale per la stampa di una pendenza e per quella di una posizione debitoria, e `dataScadenzaAvviso`, ammessa solo nella stampa di una pendenza: nella stampa di una posizione debitoria è rifiutata con `400`. Entrambi prevalgono su ciò che è registrato, e `nascondiDataScadenzaAvviso` a `true` prevale sulla data indicata.
 
 ### GDE e connettori
 
