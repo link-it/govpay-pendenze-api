@@ -342,7 +342,10 @@ class PendenzaV2ControllerTest {
     @ValueSource(strings = {
             "{\"dataScandenzaAvviso\":\"2027-03-31T00:00\"}",
             "{\"dataScandenzaAvviso\":\"2027-03-31\"}",
-            "{\"dataScandenzaAvviso\":[2027,3,31]}" })
+            "{\"dataScandenzaAvviso\":[2027,3,31]}",
+            "{\"dataScandenzaAvviso\":\"2027-03-31T23:30:00Z\"}",
+            "{\"dataScandenzaAvviso\":\"2027-03-31T00:00:00+01:00\"}",
+            "{\"dataScandenzaAvviso\":\"2027-03-31T00:00:00.000+0100\"}" })
     @DisplayName("GET /v2/pendenze/{idA2A}/{idPendenza}: dataScandenzaAvviso gia' registrata, come stringa con "
             + "ora, come data o come array, e' letta senza errori")
     void getPendenzaLeggeLaDataDiStampaRegistrata(String proprieta) throws Exception {
@@ -352,6 +355,18 @@ class PendenzaV2ControllerTest {
         mockMvc.perform(get("/v2/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pendenza-v2-prop-data"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.proprieta.dataScandenzaAvviso").value("2027-03-31"));
+    }
+
+    @Test
+    @DisplayName("GET /v2/pendenze/{idA2A}/{idPendenza}: dataScandenzaAvviso non valida e' ignorata, "
+            + "come fa la stampa")
+    void getPendenzaIgnoraUnaDataDiStampaNonValida() throws Exception {
+        creaPosizioneConPendenza("pos-v2-prop-data-ko", "12345678901", "pendenza-v2-prop-data-ko");
+        impostaProprieta("pendenza-v2-prop-data-ko", "{\"dataScandenzaAvviso\":\"2027-02-30\"}");
+
+        mockMvc.perform(get("/v2/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pendenza-v2-prop-data-ko"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proprieta.dataScandenzaAvviso").doesNotExist());
     }
 
     @Test

@@ -9,7 +9,9 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
 import it.govpay.common.entity.ApplicazioneEntity;
@@ -29,6 +31,7 @@ import it.govpay.pendenze.entity.PosizioneDebitoria;
 import it.govpay.pendenze.entity.Debitore;
 import it.govpay.pendenze.entity.VocePendenza;
 import it.govpay.pendenze.avviso.AvvisoMapper;
+import it.govpay.pendenze.avviso.ProprietaDataAvviso;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
 import it.govpay.pendenze.scadenza.Scadenze;
 import it.govpay.pendenze.v2.api.model.Avviso;
@@ -78,6 +81,8 @@ public class PendenzaV2Mapper {
     private final IbanAccreditoRepository ibanAccreditoRepository;
     /** Legge {@code datiAllegati}/{@code proprieta} gia' registrati: le date si leggono come
      *  stringa o come array, e le proprieta' non previste dal contratto sono ignorate. */
+    private static final List<String> CAMPI_DATA_AVVISO = List.of("dataScandenzaAvviso",
+            "nascondiDataScadenzaAvviso");
     private final ObjectMapper jsonMapper = new ObjectMapper().registerModule(new JavaTimeModule())
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     /** Lo stesso {@link java.time.Clock} della libreria: il giorno di pubblicazione e di scadenza
@@ -463,7 +468,15 @@ public class PendenzaV2Mapper {
             return null;
         }
         try {
-            return jsonMapper.readValue(json, ProprietaPendenza.class);
+            JsonNode albero = jsonMapper.readTree(json);
+            if (albero instanceof ObjectNode oggetto) {
+                oggetto.remove(CAMPI_DATA_AVVISO);
+            }
+            ProprietaPendenza dto = jsonMapper.treeToValue(albero, ProprietaPendenza.class);
+            ProprietaDataAvviso dataAvviso = ProprietaDataAvviso.da(json);
+            dto.setDataScandenzaAvviso(dataAvviso.dataScadenzaAvviso());
+            dto.setNascondiDataScadenzaAvviso(dataAvviso.nascondiDataScadenzaAvviso());
+            return dto;
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("proprieta non e' nel formato ProprietaPendenza atteso", e);
         }
