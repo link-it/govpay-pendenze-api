@@ -135,8 +135,7 @@ public class PendenzaV2Mapper {
         dto.setNumeroAvviso(entity.getNumeroAvviso());
         dto.setDataCaricamento(entity.getDataCreazione().toLocalDate());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
-        dto.setDataScadenza(
-                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
+        dto.setDataScadenza(Scadenze.risolviDataScadenzaEffettiva(entity).orElse(null));
         dto.setAnnoRiferimento(entity.getCodAnnoTributario() == null ? null
                 : Integer.valueOf(entity.getCodAnnoTributario()));
         dto.setCartellaPagamento(entity.getCodLotto());
@@ -207,8 +206,7 @@ public class PendenzaV2Mapper {
         dto.setNumeroAvviso(entity.getNumeroAvviso());
         dto.setDataCaricamento(entity.getDataCreazione().toLocalDate());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
-        dto.setDataScadenza(
-                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
+        dto.setDataScadenza(Scadenze.risolviDataScadenzaEffettiva(entity).orElse(null));
         dto.setAnnoRiferimento(entity.getCodAnnoTributario() == null ? null
                 : Integer.valueOf(entity.getCodAnnoTributario()));
         dto.setCartellaPagamento(entity.getCodLotto());
@@ -281,8 +279,7 @@ public class PendenzaV2Mapper {
         dto.setIdDominio(dominio.getCodDominio());
         dto.setNumeroAvviso(entity.getNumeroAvviso());
         dto.setDataValidita(entity.getDataValidita() == null ? null : entity.getDataValidita().toLocalDate());
-        dto.setDataScadenza(
-                entity.getDataScadenza() == null ? null : entity.getDataScadenza().toLocalDate());
+        dto.setDataScadenza(Scadenze.risolviDataScadenzaEffettiva(entity).orElse(null));
         dto.setDataPagamento(entity.getDataPagamento() == null ? null : entity.getDataPagamento().toLocalDate());
         dto.setDescrizione(risolviDescrizioneAvviso(entity));
         dto.setTassonomiaAvviso(entity.getTassonomiaAvviso() == null ? null

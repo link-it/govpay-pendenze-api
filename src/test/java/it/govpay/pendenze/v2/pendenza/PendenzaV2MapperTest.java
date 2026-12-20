@@ -186,6 +186,26 @@ class PendenzaV2MapperTest {
                 .isEqualTo(it.govpay.pendenze.v2.api.model.StatoPendenza.NON_ESEGUITA);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest(name = "pendenza {0}, opzione {1} -> {2}")
+    @org.junit.jupiter.params.provider.CsvSource(nullValues = "-", value = {
+            "10,  -,  10",
+            "10,  3,  3",
+            "3,   10, 3",
+            "-,   3,  3",
+            "-,   -,  -" })
+    @DisplayName("dataScadenza di dettaglio ed elenco: la prima tra pendenza e opzione")
+    void dataScadenzaEffettiva(Integer giorniPendenza, Integer giorniOpzione, Integer giorniAttesi) {
+        confAnagraficaBase();
+        java.time.LocalDate oggi = java.time.LocalDate.now();
+        Pendenza entity = pendenzaBase(StatoPendenza.NON_ESEGUITO, StatoPagamento.NON_PAGATO, false);
+        entity.setDataScadenza(giorniPendenza == null ? null : OffsetDateTime.now().plusDays(giorniPendenza));
+        entity.getOpzionePagamento().setDataScadenza(giorniOpzione == null ? null : oggi.plusDays(giorniOpzione));
+        java.time.LocalDate attesa = giorniAttesi == null ? null : oggi.plusDays(giorniAttesi);
+
+        assertThat(mapper.toDto(entity, List.of(), List.of()).getDataScadenza()).isEqualTo(attesa);
+        assertThat(mapper.toIndexDto(entity).getDataScadenza()).isEqualTo(attesa);
+    }
+
     @Test
     @DisplayName("NON_ESEGUITO con la sola opzione di pagamento scaduta -> SCADUTA; scadenza dell'opzione "
             + "di oggi -> NON_ESEGUITA; la scadenza della pendenza non scaduta non annulla quella dell'opzione")
