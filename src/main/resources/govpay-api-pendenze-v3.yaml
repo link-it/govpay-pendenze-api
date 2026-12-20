@@ -2910,12 +2910,11 @@ components:
       type: string
       format: date
       description: >-
-        Data fino alla quale questa opzione di pagamento (e tutte le
-        pendenze/rate che la compongono) resta pagabile. Governa un piano
-        rateale nel suo complesso: superata questa data nessuna rata resta
-        pagabile, indipendentemente dalle rate già scadute individualmente,
-        così che un piano avviato non decada rata per rata. Se assente,
-        l'opzione non ha una scadenza di pagamento.
+        Data fino alla quale l'opzione di pagamento resta pagabile.
+        Superata questa data, nessuna delle pendenze che la compongono
+        è più pagabile. Ciascuna pendenza può avere una propria
+        scadenza anteriore, che ne limita ulteriormente la pagabilità.
+        Se assente, l'opzione non introduce ulteriori limiti temporali.
       examples:
         - '2026-06-30'
 
