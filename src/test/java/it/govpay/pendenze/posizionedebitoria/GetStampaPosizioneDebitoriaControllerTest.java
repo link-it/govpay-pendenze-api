@@ -892,6 +892,29 @@ class GetStampaPosizioneDebitoriaControllerTest {
         assertEquals(0, CHIAMATE.get());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "{ \"dataScadenzaAvviso\": \"2027-03-31\" }",
+            "{ \"dataScadenzaAvviso\": \"2027-03-31\", \"nascondiDataScadenzaAvviso\": true }" })
+    @DisplayName("dataScadenzaAvviso nella stampa della posizione, con o senza flag: 400, senza chiamare govpay-stampe")
+    void dataScadenzaAvvisoNonAmmessa400(String corpo) throws Exception {
+        String id = creaConUnaOpzione("pos-data-avviso-400", 1);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "true", "false" })
+    @DisplayName("nascondiDataScadenzaAvviso da solo e' accettato nella stampa della posizione")
+    void nascondiDataScadenzaAvvisoAmmesso(String valore) throws Exception {
+        String id = creaConUnaOpzione("pos-nascondi-" + valore, 1);
+
+        stampaConCorpo(id, "{ \"nascondiDataScadenzaAvviso\": " + valore + " }");
+    }
+
     @Test
     @DisplayName("informativaImporto oltre 255 caratteri: 400, senza chiamare govpay-stampe")
     void informativaImportoTroppoLunga400() throws Exception {

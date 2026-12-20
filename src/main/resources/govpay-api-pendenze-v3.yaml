@@ -2990,14 +2990,16 @@ components:
             dati vengono attualizzati a ogni richiesta.
           examples:
             - '2019-12-31'
-        dataScadenzaAvviso:
+        dataScadenza:
           type: string
           format: date
           description: >-
-            Data di scadenza da stampare sull'avviso di pagamento mostrato
-            al debitore. Se assente, si usa la data di scadenza dell'opzione
-            di pagamento a cui la pendenza appartiene; se anche questa è
-            assente, sull'avviso non viene stampata alcuna scadenza.
+            Scadenza della pendenza: oltre questa data non è più pagabile.
+            Se assente, la pendenza non ha una scadenza propria; se
+            l'opzione di pagamento a cui appartiene ha una scadenza
+            anteriore, vale quella dell'opzione. La data stampata
+            sull'avviso è un'altra cosa e si indica con
+            `dataScadenzaAvviso` nella personalizzazione della stampa.
           examples:
             - '2020-12-15'
         voci:
@@ -3782,14 +3784,16 @@ components:
             dati vengono attualizzati a ogni richiesta.
           examples:
             - '2019-12-31'
-        dataScadenzaAvviso:
+        dataScadenza:
           type: string
           format: date
           description: >-
-            Data di scadenza da stampare sull'avviso di pagamento mostrato
-            al debitore. Se assente, si usa la data di scadenza dell'opzione
-            di pagamento a cui la pendenza appartiene; se anche questa è
-            assente, sull'avviso non viene stampata alcuna scadenza.
+            Scadenza della pendenza: oltre questa data non è più pagabile.
+            Se assente, la pendenza non ha una scadenza propria; se
+            l'opzione di pagamento a cui appartiene ha una scadenza
+            anteriore, vale quella dell'opzione. La data stampata
+            sull'avviso è un'altra cosa e si indica con
+            `dataScadenzaAvviso` nella personalizzazione della stampa.
           examples:
             - '2020-12-15'
         speseNotificaSendImporto:
@@ -5070,8 +5074,8 @@ components:
         Stato della pendenza, allineato 1:1 ai valori legacy di
         `versamenti.stato_versamento` (stessa colonna condivisa da v2 e v3).
         Non esiste uno stato "scaduta": la pagabilità dipende da
-        `dataScadenza` dell'opzione di pagamento (o da `dataScadenzaAvviso`
-        della pendenza, in sua assenza), calcolata a runtime, non uno stato
+        `dataScadenza` della pendenza e da `dataScadenza` dell'opzione di
+        pagamento (vale la più vicina), calcolata a runtime, non uno stato
         persistito. `NON_PUBBLICATA` è calcolato in lettura: è una pendenza
         non eseguita la cui posizione debitoria ha una `dataPubblicazione`
         futura, e non si può ancora pagare.
@@ -5140,6 +5144,25 @@ components:
           type: string
           maxLength: 255
           description: Versione tradotta di `informativaImporto`, nella lingua secondaria.
+        nascondiDataScadenzaAvviso:
+          type: boolean
+          description: >-
+            Se `true`, sull'avviso non viene stampata alcuna scadenza, qualunque
+            altra data sia registrata o indicata. Se `false`, la scadenza
+            viene stampata anche quando la pendenza è registrata per nasconderla.
+            Vale per la stampa di una pendenza e per quella di una posizione
+            debitoria.
+        dataScadenzaAvviso:
+          type: string
+          format: date
+          description: >-
+            Data di scadenza da stampare sull'avviso, al posto di quella
+            ricavata dai dati registrati. Prevale su ogni altra data, salvo
+            `nascondiDataScadenzaAvviso` a `true`. Ammessa solo nella stampa
+            di una pendenza: nella stampa di una posizione debitoria è
+            rifiutata con 400, perché l'avviso riporta più scadenze.
+          examples:
+            - '2020-12-15'
 
     Pagination:
       type: object

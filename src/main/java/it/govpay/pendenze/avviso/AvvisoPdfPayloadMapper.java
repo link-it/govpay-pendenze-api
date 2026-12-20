@@ -573,6 +573,19 @@ public class AvvisoPdfPayloadMapper {
         }
     }
 
+    /**
+     * Nella stampa di una posizione debitoria {@code dataScadenzaAvviso} non e' ammessa.
+     *
+     * @throws ValidazioneNonSuperataException se {@code dataScadenzaAvviso} e' indicata
+     */
+    public static void verificaDataScadenzaAvvisoNonIndicata(PersonalizzazioneAvviso personalizzazione) {
+        if (personalizzazione != null && personalizzazione.getDataScadenzaAvviso() != null) {
+            throw new ValidazioneNonSuperataException(
+                    "il parametro 'dataScadenzaAvviso' non e' ammesso nella stampa di una posizione debitoria: "
+                            + "l'avviso riporta piu' scadenze.");
+        }
+    }
+
     /** Nota sull'importo e lingua secondaria dell'avviso. */
     private static void personalizza(PaymentNotice notice, PersonalizzazioneAvviso personalizzazione) {
         if (personalizzazione == null) {
