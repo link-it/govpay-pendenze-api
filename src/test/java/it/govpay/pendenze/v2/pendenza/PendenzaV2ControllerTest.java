@@ -345,9 +345,10 @@ class PendenzaV2ControllerTest {
             "{\"dataScandenzaAvviso\":[2027,3,31]}",
             "{\"dataScandenzaAvviso\":\"2027-03-31T23:30:00Z\"}",
             "{\"dataScandenzaAvviso\":\"2027-03-31T00:00:00+01:00\"}",
-            "{\"dataScandenzaAvviso\":\"2027-03-31T00:00:00.000+0100\"}" })
+            "{\"dataScandenzaAvviso\":\"2027-03-31T00:00:00.000+0100\"}",
+            "{\"dataScandenzaAvviso\":1806444000000}" })
     @DisplayName("GET /v2/pendenze/{idA2A}/{idPendenza}: dataScandenzaAvviso gia' registrata, come stringa con "
-            + "ora, come data o come array, e' letta senza errori")
+            + "ora, come data, come array o come timestamp in millisecondi, e' letta senza errori")
     void getPendenzaLeggeLaDataDiStampaRegistrata(String proprieta) throws Exception {
         creaPosizioneConPendenza("pos-v2-prop-data", "12345678901", "pendenza-v2-prop-data");
         impostaProprieta("pendenza-v2-prop-data", proprieta);
