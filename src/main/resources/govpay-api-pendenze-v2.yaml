@@ -1834,6 +1834,9 @@ components:
           format: date
           nullable: true
           description: se valorizzata, sostituisce la data di scadenza standard.
+        nascondiDataScadenzaAvviso:
+          type: boolean
+          description: se true, sull'avviso non viene stampata alcuna scadenza.
     QuotaContabilita:
       type: object
       required:

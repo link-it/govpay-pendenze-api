@@ -8,7 +8,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
 import it.govpay.common.entity.ApplicazioneEntity;
 import it.govpay.common.entity.DominioEntity;
@@ -73,7 +75,10 @@ public class PendenzaV2Mapper {
     private final TipoVersamentoDominioRepository tipoVersamentoDominioRepository;
     private final TributoRepository tributoRepository;
     private final IbanAccreditoRepository ibanAccreditoRepository;
-    private final ObjectMapper jsonMapper = new ObjectMapper();
+    /** Legge {@code datiAllegati}/{@code proprieta} gia' registrati: le date si leggono come
+     *  stringa o come array, e le proprieta' non previste dal contratto sono ignorate. */
+    private final ObjectMapper jsonMapper = new ObjectMapper().registerModule(new JavaTimeModule())
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     /** Lo stesso {@link java.time.Clock} della libreria: il giorno di pubblicazione e di scadenza
      *  si calcola nel suo fuso. */
     private final java.time.Clock clock;

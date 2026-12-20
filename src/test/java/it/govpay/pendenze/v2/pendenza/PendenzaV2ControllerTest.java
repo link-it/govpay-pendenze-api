@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,6 +17,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -333,6 +336,80 @@ class PendenzaV2ControllerTest {
                 .andExpect(jsonPath("$.rpp[0].rpt.creditorReferenceId").value("IUV900000003"))
                 .andExpect(jsonPath("$.rpp[0].rpt.nodeType").doesNotExist())
                 .andExpect(jsonPath("$.rpp[0].pendenza.idPendenza").value("pendenza-v2-get-rpp-1"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"dataScandenzaAvviso\":\"2027-03-31T00:00\"}",
+            "{\"dataScandenzaAvviso\":\"2027-03-31\"}",
+            "{\"dataScandenzaAvviso\":[2027,3,31]}" })
+    @DisplayName("GET /v2/pendenze/{idA2A}/{idPendenza}: dataScandenzaAvviso gia' registrata, come stringa con "
+            + "ora, come data o come array, e' letta senza errori")
+    void getPendenzaLeggeLaDataDiStampaRegistrata(String proprieta) throws Exception {
+        creaPosizioneConPendenza("pos-v2-prop-data", "12345678901", "pendenza-v2-prop-data");
+        impostaProprieta("pendenza-v2-prop-data", proprieta);
+
+        mockMvc.perform(get("/v2/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pendenza-v2-prop-data"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proprieta.dataScandenzaAvviso").value("2027-03-31"));
+    }
+
+    @Test
+    @DisplayName("GET /v2/pendenze/{idA2A}/{idPendenza}: nascondiDataScadenzaAvviso gia' registrato e' letto; "
+            + "una proprieta' non prevista dal contratto e' ignorata")
+    void getPendenzaLeggeIlFlagEIgnoraLeProprietaSconosciute() throws Exception {
+        creaPosizioneConPendenza("pos-v2-prop-flag", "12345678901", "pendenza-v2-prop-flag");
+        impostaProprieta("pendenza-v2-prop-flag",
+                "{\"nascondiDataScadenzaAvviso\":true,\"proprietaFutura\":\"x\"}");
+
+        mockMvc.perform(get("/v2/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pendenza-v2-prop-flag"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proprieta.nascondiDataScadenzaAvviso").value(true))
+                .andExpect(jsonPath("$.proprieta.proprietaFutura").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("PUT /v2/pendenze/{idA2A}/{idPendenza} con nascondiDataScadenzaAvviso e dataScandenzaAvviso: "
+            + "entrambi registrati e restituiti dal GET successivo")
+    void putPendenzaRegistraIlFlagELaDataDiStampa() throws Exception {
+        mockMvc.perform(put("/v2/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pendenza-v2-prop-put")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "idTipoPendenza": "DIRITTI_SEGRETERIA",
+                                  "idDominio": "12345678901",
+                                  "causale": "proprieta",
+                                  "soggettoPagatore": { "tipo": "F", "identificativo": "RSSMRA80A01H501U",
+                                                        "anagrafica": "Mario Rossi" },
+                                  "importo": 10.00,
+                                  "documento": { "identificativo": "DOC-PROP-PUT", "descrizione": "test" },
+                                  "proprieta": { "nascondiDataScadenzaAvviso": true,
+                                                 "dataScandenzaAvviso": "2027-03-31" },
+                                  "voci": [ { "idVocePendenza": "voce-prop-put", "importo": 10.00,
+                                              "descrizione": "test", "codEntrata": "DIRITTI_SEGRETERIA" } ]
+                                }
+                                """))
+                .andExpect(status().isCreated());
+
+        Pendenza pendenza = pendenzaRepository.findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(
+                applicazioneRepository.findByCodApplicazione("A2A-TEST").orElseThrow().getId(),
+                "pendenza-v2-prop-put").orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(pendenza.getProprieta())
+                .contains("\"nascondiDataScadenzaAvviso\":true");
+
+        mockMvc.perform(get("/v2/pendenze/{idA2A}/{idPendenza}", "A2A-TEST", "pendenza-v2-prop-put"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proprieta.nascondiDataScadenzaAvviso").value(true))
+                .andExpect(jsonPath("$.proprieta.dataScandenzaAvviso").value("2027-03-31"));
+    }
+
+    private void impostaProprieta(String idPendenza, String proprietaJson) {
+        Long idApplicazione = applicazioneRepository.findByCodApplicazione("A2A-TEST").orElseThrow().getId();
+        Pendenza pendenza = pendenzaRepository
+                .findByIdApplicazioneAndIdPendenzaAndOpzionePagamentoIsNotNull(idApplicazione, idPendenza)
+                .orElseThrow();
+        pendenza.setProprieta(proprietaJson);
+        pendenzaRepository.save(pendenza);
     }
 
     @Test
