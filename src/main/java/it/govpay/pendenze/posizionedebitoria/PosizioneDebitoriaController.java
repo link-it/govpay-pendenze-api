@@ -186,8 +186,8 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
      * <p>La {@link PersonalizzazioneAvviso} nel corpo, facoltativa, vale per ogni layout;
      * {@code causaleTradotta} traduce la descrizione della posizione ed e' obbligatoria con
      * {@code linguaSecondaria} (400). La nota sull'importo dell'avviso di violazione del Codice
-     * della Strada non e' personalizzabile. Nome del file:
-     * {@code <idPosizioneDebitoria>.pdf}.</p>
+     * della Strada non e' personalizzabile. {@code dataScadenzaAvviso} non e' ammessa (400).
+     * Nome del file: {@code <idPosizioneDebitoria>.pdf}.</p>
      */
     @Override
     @Transactional(readOnly = true)
@@ -205,6 +205,7 @@ public class PosizioneDebitoriaController implements PosizioniDebitorieApi {
                 "idA2A: " + idA2A + " | idPosizioneDebitoria: " + idPosizioneDebitoria);
         var debitore = debitoreDaStampare(posizione, idDebitore);
         AvvisoPdfPayloadMapper.verificaCausaleTradotta(personalizzazioneAvviso);
+        AvvisoPdfPayloadMapper.verificaDataScadenzaAvvisoNonIndicata(personalizzazioneAvviso);
         List<List<Pendenza>> opzioni = opzioniStampabili(debitore);
         if (opzioni.isEmpty()) {
             throw new AvvisoDocumentoNonDisponibileException("Non sono state trovate opzioni di pagamento con rate "

@@ -62,6 +62,7 @@ import it.govpay.pendenze.repository.RptRepository;
 import it.govpay.pendenze.security.AclAuthorizer;
 import it.govpay.pendenze.security.AutorizzazioneApplicazione;
 import it.govpay.pendenze.security.CurrentApplicazioneService;
+import it.govpay.pendenze.scadenza.OrdinamentoScadenza;
 import it.govpay.pendenze.service.PosizioneDebitoriaService;
 import it.govpay.pendenze.v2.api.model.Avviso;
 import it.govpay.pendenze.v2.api.model.LinguaSecondaria;
@@ -114,14 +115,15 @@ public class PendenzaV2Controller implements PendenzeApi {
     /**
      * I 4 campi ordinabili del legacy per questo endpoint ({@code ListaPendenzeDTO}, costruttore):
      * nome esterno (quello nell'URL, formato {@code +campo}/{@code -campo}) → percorso JPA su
-     * {@link Pendenza}. {@code stato} e' il valore grezzo persistito ({@code Pendenza.stato}),
+     * {@link Pendenza}; {@code dataScadenza} ordina per la scadenza effettiva, la stessa riportata nel
+     * JSON ({@link OrdinamentoScadenza}). {@code stato} e' il valore grezzo persistito ({@code Pendenza.stato}),
      * non lo stato derivato di visualizzazione ({@link PendenzaV2Mapper#risolviStato}) — stesso
      * principio del legacy, che ordina sulla colonna fisica {@code STATO_VERSAMENTO}.
      */
     private static final Map<String, String> CAMPI_ORDINABILI = Map.of(
             "dataCaricamento", "dataCreazione",
             "dataValidita", "dataValidita",
-            "dataScadenza", "dataScadenzaAvviso",
+            "dataScadenza", OrdinamentoScadenza.SCADENZA_EFFETTIVA,
             "stato", "stato");
 
     private final PosizioneDebitoriaService posizioneDebitoriaService;
@@ -337,7 +339,7 @@ public class PendenzaV2Controller implements PendenzeApi {
 
     /**
      * Traduce l'enum v2 {@code StatoPendenza} nelle condizioni di basso livello su
-     * {@code Pendenza.stato}/{@code statoPagamento}/{@code dataScadenzaAvviso} — replica ESATTA
+     * {@code Pendenza.stato}/{@code statoPagamento}/{@code dataScadenza} — replica ESATTA
      * delle condizioni SQL del legacy ({@code VersamentoFilter.toExpressionEngine}), asimmetrie e
      * bug compresi (decisione del committente, vedi memoria
      * {@code feedback_wrapper_v2_fedelta_legacy}):
@@ -358,7 +360,7 @@ public class PendenzaV2Controller implements PendenzeApi {
      * statoPagamento=INCASSATO} — simmetrico con la lettura singola.</li>
      * <li>{@code NON_ESEGUITA}/{@code SCADUTA}: {@code stato=NON_ESEGUITO} + rispettivamente non
      * scaduta/scaduta, stessa soglia di {@link PendenzaV2Mapper#isScaduta} (scaduta solo dal
-     * giorno DOPO {@code dataScadenzaAvviso}); {@code NON_ESEGUITA} esclude le pendenze non
+     * giorno DOPO la scadenza); {@code NON_ESEGUITA} esclude le pendenze non
      * pubblicate.</li>
      * <li>{@code NON_PUBBLICATA}: {@code stato=NON_ESEGUITO} con posizione a data di pubblicazione
      * futura.</li>

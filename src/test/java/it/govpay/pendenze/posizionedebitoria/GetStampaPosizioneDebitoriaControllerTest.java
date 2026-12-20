@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -890,6 +891,60 @@ class GetStampaPosizioneDebitoriaControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
         assertEquals(0, CHIAMATE.get());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{ \"dataScadenzaAvviso\": \"2027-03-31\" }",
+            "{ \"dataScadenzaAvviso\": \"2027-03-31\", \"nascondiDataScadenzaAvviso\": true }" })
+    @DisplayName("dataScadenzaAvviso nella stampa della posizione, con o senza flag: 400, senza chiamare govpay-stampe")
+    void dataScadenzaAvvisoNonAmmessa400(String corpo) throws Exception {
+        String id = creaConUnaOpzione("pos-data-avviso-400", 1);
+
+        mockMvc.perform(post(PATH, PRINCIPAL, id).accept(MediaType.APPLICATION_PDF)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        assertEquals(0, CHIAMATE.get());
+    }
+
+    @ParameterizedTest
+    @CsvSource(textBlock = """
+            '{}',                                        2027-03-31
+            '{ "nascondiDataScadenzaAvviso": false }',   2027-03-31
+            '{ "nascondiDataScadenzaAvviso": true }',    ''
+            """)
+    @DisplayName("la scadenza della pendenza e' stampata, salvo nascondiDataScadenzaAvviso a true")
+    void nascondiDataScadenzaAvvisoControllaLaDataStampata(String corpo, String dataAttesa) throws Exception {
+        String codDocumento = "pos-nascondi-" + Math.abs(corpo.hashCode());
+        mockMvc.perform(post("/posizioni-debitorie/{idA2A}", PRINCIPAL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "codDocumento": "%s",
+                                  "idDominio": "%s",
+                                  "descrizione": "test scadenza stampata",
+                                  "debitori": [ { "soggetto": { "tipo": "F", "identificativo": "FRRPLA90C41H501Y",
+                                                                "anagrafica": "Paola Ferrari" },
+                                    "opzioniPagamento": [ { "tipologia": "SOLUZIONE_UNICA", "pendenze": [ {
+                                      "idPendenza": "%s-p1", "idTipoPendenza": "DIRITTI_SEGRETERIA",
+                                      "importo": 10.00, "dataScadenza": "2027-03-31",
+                                      "voci": [ { "tipoRiferimento": "RIFERIMENTO_ENTRATA",
+                                                  "idVocePendenza": "%s-voce1", "importo": 10.00,
+                                                  "descrizione": "test", "codEntrata": "DIRITTI_SEGRETERIA" } ]
+                                    } ] } ] } ]
+                                }
+                                """.formatted(codDocumento, ID_DOMINIO, codDocumento, codDocumento)))
+                .andExpect(status().isCreated());
+
+        JsonNode payload = stampaConCorpo(IdentificatorePosizioneDebitoria.comporre(PRINCIPAL, ID_DOMINIO,
+                codDocumento), corpo);
+
+        JsonNode dueDate = payload.get("full").get("due_date");
+        if (dataAttesa == null || dataAttesa.isEmpty()) {
+            assertAssenteONullo(dueDate);
+        } else {
+            assertEquals(dataAttesa, dueDate.asString());
+        }
     }
 
     @Test
