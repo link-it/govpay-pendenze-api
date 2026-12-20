@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -65,14 +66,17 @@ public class AvvisoPdfPayloadMapper {
     private final IbanAccreditoRepository ibanAccreditoRepository;
     private final TributoRepository tributoRepository;
     private final DominioLogoRepository dominioLogoRepository;
+    private final Integer giorniValiditaSenzaData;
 
     public AvvisoPdfPayloadMapper(DominioRepository dominioRepository,
             IbanAccreditoRepository ibanAccreditoRepository, TributoRepository tributoRepository,
-            DominioLogoRepository dominioLogoRepository) {
+            DominioLogoRepository dominioLogoRepository,
+            @Value("${govpay.pendenze.v2.giorni-validita-pendenza-senza-data:#{null}}") Integer giorniValiditaSenzaData) {
         this.dominioRepository = dominioRepository;
         this.ibanAccreditoRepository = ibanAccreditoRepository;
         this.tributoRepository = tributoRepository;
         this.dominioLogoRepository = dominioLogoRepository;
+        this.giorniValiditaSenzaData = giorniValiditaSenzaData;
     }
 
     public PaymentNotice toPaymentNotice(Pendenza pendenza, PersonalizzazioneAvviso personalizzazione) {
@@ -95,14 +99,15 @@ public class AvvisoPdfPayloadMapper {
 
     private PaymentNotice toPaymentNotice(Pendenza pendenza, String titolo,
             PersonalizzazioneAvviso personalizzazione) {
+        InputDataAvviso input = inputDi(personalizzazione);
         DominioEntity dominio = dominioDi(pendenza);
         PaymentNotice notice = intestazione(pendenza, dominio, titolo);
         IbanAccreditoEntity postale = ibanPostale(pendenza);
         notice.setPostal(postale != null);
         if (isSogliaTemporale(pendenza)) {
-            notice.setReducedPayments(List.of(mapReducedPayment(pendenza, dominio, postale)));
+            notice.setReducedPayments(List.of(mapReducedPayment(pendenza, dominio, postale, input)));
         } else {
-            notice.setFull(mapFullAmount(pendenza, dominio, postale));
+            notice.setFull(mapFullAmount(pendenza, dominio, postale, input));
         }
         personalizza(notice, personalizzazione);
         return notice;
@@ -124,6 +129,7 @@ public class AvvisoPdfPayloadMapper {
         if (rate == null || rate.isEmpty()) {
             throw new IllegalArgumentException("almeno una rata richiesta per l'avviso cumulativo");
         }
+        InputDataAvviso input = inputDi(personalizzazione);
         Pendenza prima = rate.get(0);
         DominioEntity dominio = dominioDi(prima);
         PaymentNotice notice = intestazione(prima, dominio, descrizioneDi(prima));
@@ -131,7 +137,7 @@ public class AvvisoPdfPayloadMapper {
         notice.setFull(null);
         List<Instalment> instalments = new ArrayList<>(rate.size());
         for (Pendenza rata : rate) {
-            instalments.add(mapInstalment(rata, dominio, ibanPostale(rata)));
+            instalments.add(mapInstalment(rata, dominio, ibanPostale(rata), input));
         }
         notice.setInstalments(instalments);
         personalizza(notice, personalizzazione);
@@ -154,15 +160,16 @@ public class AvvisoPdfPayloadMapper {
         if (opzioni == null || !sonoUnicaEPianoRateale(opzioni)) {
             throw new IllegalArgumentException("richiesti una rata unica e un piano rateale con almeno due rate");
         }
+        InputDataAvviso input = inputDi(personalizzazione);
         Pendenza unica = opzioneDiTipologia(opzioni, TipologiaOpzionePagamento.SOLUZIONE_UNICA).get(0);
         List<Pendenza> rate = opzioneDiTipologia(opzioni, TipologiaOpzionePagamento.PIANO_RATEALE);
         DominioEntity dominio = dominioDi(unica);
         PaymentNotice notice = intestazione(unica, dominio, descrizioneDi(unica));
         notice.setPostal(ibanPostale(unica) != null && rate.stream().allMatch(r -> ibanPostale(r) != null));
-        notice.setFull(mapFullAmount(unica, dominio, ibanPostale(unica)));
+        notice.setFull(mapFullAmount(unica, dominio, ibanPostale(unica), input));
         List<Instalment> instalments = new ArrayList<>(rate.size());
         for (Pendenza rata : rate) {
-            instalments.add(mapInstalment(rata, dominioDi(rata), ibanPostale(rata)));
+            instalments.add(mapInstalment(rata, dominioDi(rata), ibanPostale(rata), input));
         }
         notice.setInstalments(instalments);
         personalizza(notice, personalizzazione);
@@ -207,6 +214,7 @@ public class AvvisoPdfPayloadMapper {
         if (soglie == null || soglie.isEmpty()) {
             throw new IllegalArgumentException("almeno una pendenza soglia richiesta");
         }
+        InputDataAvviso input = inputDi(personalizzazione);
         List<Pendenza> ordinate = soglie.stream()
                 .sorted(Comparator.comparingInt((Pendenza p) -> p.getOpzionePagamento().getGiorni())
                         .thenComparing(p -> p.getOpzionePagamento().getTipologia()
@@ -218,7 +226,7 @@ public class AvvisoPdfPayloadMapper {
         notice.setPostal(ordinate.stream().allMatch(p -> ibanPostale(p) != null));
         List<ThresholdPayment> reducedPayments = new ArrayList<>(ordinate.size());
         for (Pendenza p : ordinate) {
-            reducedPayments.add(mapReducedPayment(p, dominioDi(p), ibanPostale(p)));
+            reducedPayments.add(mapReducedPayment(p, dominioDi(p), ibanPostale(p), input));
         }
         notice.setReducedPayments(reducedPayments);
         personalizza(notice, personalizzazione);
@@ -264,6 +272,7 @@ public class AvvisoPdfPayloadMapper {
      *     sull'importo di questo avviso non e' personalizzabile
      */
     public CdsViolation toCdsViolation(List<List<Pendenza>> opzioni, PersonalizzazioneAvviso personalizzazione) {
+        InputDataAvviso input = inputDi(personalizzazione);
         Pendenza ridotto = null;
         Pendenza scontato = null;
         for (List<Pendenza> o : opzioni) {
@@ -283,9 +292,9 @@ public class AvvisoPdfPayloadMapper {
         violazione.setTitle(descrizioneDi(ridotto));
         violazione.setFirstLogo(logoDi(dominio));
         violazione.setPostal(postal);
-        violazione.setReducedAmount(mapFullAmount(ridotto, dominio, postal ? ibanPostale(ridotto) : null));
+        violazione.setReducedAmount(mapFullAmount(ridotto, dominio, postal ? ibanPostale(ridotto) : null, input));
         violazione.setDiscountedAmount(
-                mapFullAmount(scontato, dominioDi(scontato), postal ? ibanPostale(scontato) : null));
+                mapFullAmount(scontato, dominioDi(scontato), postal ? ibanPostale(scontato) : null, input));
         violazione.setSecondLanguage(secondaLingua(personalizzazione, null));
         return violazione;
     }
@@ -301,13 +310,13 @@ public class AvvisoPdfPayloadMapper {
     }
 
     /** Stessi campi di {@link #mapFullAmount}, piu' {@code threshold_type}/{@code threshold_days} dall'opzione. */
-    private static ThresholdPayment mapReducedPayment(Pendenza pendenza, DominioEntity dominio,
-            IbanAccreditoEntity postale) {
+    private ThresholdPayment mapReducedPayment(Pendenza pendenza, DominioEntity dominio,
+            IbanAccreditoEntity postale, InputDataAvviso input) {
         ThresholdPayment reduced = new ThresholdPayment();
         reduced.setAmount(pendenza.getImporto());
         reduced.setNoticeNumber(pendenza.getNumeroAvviso());
         reduced.setQrcode(AvvisoMapper.buildQrcode(pendenza, dominio));
-        reduced.setDueDate(AvvisoMapper.resolveDataScadenza(pendenza));
+        reduced.setDueDate(AvvisoMapper.resolveDataScadenza(pendenza, input, giorniValiditaSenzaData));
         reduced.setThresholdType(pendenza.getOpzionePagamento().getTipologia() == TipologiaOpzionePagamento.SOLUZIONE_UNICA_ENTRO
                 ? ThresholdType.ENTRO
                 : ThresholdType.OLTRE);
@@ -501,12 +510,13 @@ public class AvvisoPdfPayloadMapper {
         return d;
     }
 
-    private static Amount mapFullAmount(Pendenza pendenza, DominioEntity dominio, IbanAccreditoEntity postale) {
+    private Amount mapFullAmount(Pendenza pendenza, DominioEntity dominio, IbanAccreditoEntity postale,
+            InputDataAvviso input) {
         Amount amount = new Amount();
         amount.setAmount(pendenza.getImporto());
         amount.setNoticeNumber(pendenza.getNumeroAvviso());
         amount.setQrcode(AvvisoMapper.buildQrcode(pendenza, dominio));
-        amount.setDueDate(AvvisoMapper.resolveDataScadenza(pendenza));
+        amount.setDueDate(AvvisoMapper.resolveDataScadenza(pendenza, input, giorniValiditaSenzaData));
         if (postale != null) {
             amount.setIban(mapIban(postale));
         }
@@ -514,12 +524,13 @@ public class AvvisoPdfPayloadMapper {
     }
 
     /** Stessi campi di {@link #mapFullAmount}, piu' {@code instalment_number} dalla rata. */
-    private static Instalment mapInstalment(Pendenza pendenza, DominioEntity dominio, IbanAccreditoEntity postale) {
+    private Instalment mapInstalment(Pendenza pendenza, DominioEntity dominio, IbanAccreditoEntity postale,
+            InputDataAvviso input) {
         Instalment instalment = new Instalment();
         instalment.setAmount(pendenza.getImporto());
         instalment.setNoticeNumber(pendenza.getNumeroAvviso());
         instalment.setQrcode(AvvisoMapper.buildQrcode(pendenza, dominio));
-        instalment.setDueDate(AvvisoMapper.resolveDataScadenza(pendenza));
+        instalment.setDueDate(AvvisoMapper.resolveDataScadenza(pendenza, input, giorniValiditaSenzaData));
         instalment.setInstalmentNumber(pendenza.getNumeroRata());
         if (postale != null) {
             instalment.setIban(mapIban(postale));
@@ -584,6 +595,12 @@ public class AvvisoPdfPayloadMapper {
                     "il parametro 'dataScadenzaAvviso' non e' ammesso nella stampa di una posizione debitoria: "
                             + "l'avviso riporta piu' scadenze.");
         }
+    }
+
+    private static InputDataAvviso inputDi(PersonalizzazioneAvviso personalizzazione) {
+        return personalizzazione == null ? null
+                : new InputDataAvviso(personalizzazione.getNascondiDataScadenzaAvviso(),
+                        personalizzazione.getDataScadenzaAvviso());
     }
 
     /** Nota sull'importo e lingua secondaria dell'avviso. */

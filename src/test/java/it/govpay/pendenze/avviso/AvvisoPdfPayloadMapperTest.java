@@ -48,7 +48,7 @@ class AvvisoPdfPayloadMapperTest {
     private final TributoRepository tributoRepository = mock(TributoRepository.class);
     private final DominioLogoRepository dominioLogoRepository = mock(DominioLogoRepository.class);
     private final AvvisoPdfPayloadMapper mapper = new AvvisoPdfPayloadMapper(dominioRepository,
-            ibanAccreditoRepository, tributoRepository, dominioLogoRepository);
+            ibanAccreditoRepository, tributoRepository, dominioLogoRepository, null);
 
     private DominioEntity dominio() {
         StazioneEntity stazione = new StazioneEntity();
@@ -91,7 +91,6 @@ class AvvisoPdfPayloadMapperTest {
         pendenza.setImporto(100.0);
         pendenza.setIuv("123456789012345");
         pendenza.setNumeroAvviso("001123456789012345");
-        pendenza.setDataValidita(OffsetDateTime.now());
 
         when(dominioRepository.findById(eq(ID_DOMINIO))).thenReturn(Optional.of(dominio));
         return pendenza;
@@ -209,6 +208,107 @@ class AvvisoPdfPayloadMapperTest {
         assertThat(notice.getFull().getQrcode())
                 .isEqualTo("PAGOPA|002|001123456789012345|12345678901|10000");
         assertThat(notice.getFull().getDueDate()).isEqualTo(LocalDate.of(2026, 12, 31));
+    }
+
+    private static OffsetDateTime giorno(int anno, int mese, int giorno) {
+        return OffsetDateTime.of(anno, mese, giorno, 0, 0, 0, 0, java.time.ZoneOffset.UTC);
+    }
+
+    @Test
+    void dataStampataSenzaAltreDateEQuellaDellOpzione() {
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"), null);
+
+        assertThat(notice.getFull().getDueDate()).isEqualTo(LocalDate.of(2026, 12, 31));
+    }
+
+    @Test
+    void dataStampataDellaPendenzaPrevaleSuQuellaDellOpzione() {
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.setDataScadenza(giorno(2026, 11, 30));
+
+        assertThat(mapper.toPaymentNotice(pendenza, null).getFull().getDueDate())
+                .isEqualTo(LocalDate.of(2026, 11, 30));
+    }
+
+    @Test
+    void dataStampataDataValiditaPrevaleSuScadenzaPendenzaEOpzione() {
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.setDataScadenza(giorno(2026, 11, 30));
+        pendenza.setDataValidita(giorno(2026, 12, 10));
+
+        assertThat(mapper.toPaymentNotice(pendenza, null).getFull().getDueDate())
+                .isEqualTo(LocalDate.of(2026, 12, 10));
+    }
+
+    @Test
+    void dataStampataDallaProprietaPrevaleSuDataValidita() {
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.setDataValidita(giorno(2026, 12, 10));
+        pendenza.setProprieta("{\"dataScandenzaAvviso\":[2027,3,31]}");
+
+        assertThat(mapper.toPaymentNotice(pendenza, null).getFull().getDueDate())
+                .isEqualTo(LocalDate.of(2027, 3, 31));
+    }
+
+    @Test
+    void dataStampataIndicataNellaRichiestaPrevaleSuTuttoIlRegistrato() {
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.setProprieta("{\"dataScandenzaAvviso\":[2027,3,31]}");
+
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza,
+                new PersonalizzazioneAvviso().dataScadenzaAvviso(LocalDate.of(2027, 6, 30)));
+
+        assertThat(notice.getFull().getDueDate()).isEqualTo(LocalDate.of(2027, 6, 30));
+    }
+
+    @Test
+    void flagNellaProprietaNascondeLaDataStampata() {
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.setProprieta("{\"nascondiDataScadenzaAvviso\":true}");
+
+        assertThat(mapper.toPaymentNotice(pendenza, null).getFull().getDueDate()).isNull();
+    }
+
+    @Test
+    void flagNellaRichiestaNascondeLaDataStampataAncheSeIndicataUnaData() {
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza(dominio(), "Via Roma"),
+                new PersonalizzazioneAvviso().nascondiDataScadenzaAvviso(true)
+                        .dataScadenzaAvviso(LocalDate.of(2027, 6, 30)));
+
+        assertThat(notice.getFull().getDueDate()).isNull();
+    }
+
+    @Test
+    void flagFalsoNellaRichiestaMostraLaDataAncheSeLaProprietaLaNasconde() {
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.setProprieta("{\"nascondiDataScadenzaAvviso\":true}");
+
+        PaymentNotice notice = mapper.toPaymentNotice(pendenza,
+                new PersonalizzazioneAvviso().nascondiDataScadenzaAvviso(false));
+
+        assertThat(notice.getFull().getDueDate()).isEqualTo(LocalDate.of(2026, 12, 31));
+    }
+
+    @Test
+    void flagNascondeLaDataSuTuttiIPuntiDellAvvisoDiUnaRata() {
+        PaymentNotice notice = mapper.toPaymentNoticeRate(
+                List.of(pendenza(dominio(), "Via Roma")),
+                new PersonalizzazioneAvviso().nascondiDataScadenzaAvviso(true));
+
+        assertThat(notice.getInstalments().get(0).getDueDate()).isNull();
+    }
+
+    @Test
+    void giorniDiValiditaConfiguratiSiApplicanoSoloSenzaAltreDate() {
+        AvvisoPdfPayloadMapper conGiorni = new AvvisoPdfPayloadMapper(dominioRepository, ibanAccreditoRepository,
+                tributoRepository, dominioLogoRepository, 10);
+        Pendenza pendenza = pendenza(dominio(), "Via Roma");
+        pendenza.getOpzionePagamento().setDataScadenza(null);
+        pendenza.setDataCreazione(giorno(2026, 12, 1));
+
+        assertThat(conGiorni.toPaymentNotice(pendenza, null).getFull().getDueDate())
+                .isEqualTo(LocalDate.of(2026, 12, 11));
+        assertThat(mapper.toPaymentNotice(pendenza, null).getFull().getDueDate()).isNull();
     }
 
     @Test

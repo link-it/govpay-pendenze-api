@@ -30,6 +30,7 @@ import it.govpay.pendenze.entity.Debitore;
 import it.govpay.pendenze.entity.VocePendenza;
 import it.govpay.pendenze.avviso.AvvisoMapper;
 import it.govpay.pendenze.model.TipologiaOpzionePagamento;
+import it.govpay.pendenze.scadenza.Scadenze;
 import it.govpay.pendenze.v2.api.model.Avviso;
 import it.govpay.pendenze.v2.api.model.Documento;
 import it.govpay.pendenze.v2.api.model.Dominio;
@@ -310,13 +311,11 @@ public class PendenzaV2Mapper {
         return !entity.getOpzionePagamento().getPosizioneDebitoria().isPubblicata(java.time.LocalDate.now(clock));
     }
 
-    /** Stessa soglia del legacy ({@code DateUtils.CONTROLLO_SCADENZA}, mezzanotte del giorno
-     *  indicato: una pendenza e' scaduta solo dal giorno DOPO {@code dataScadenzaAvviso}). */
+    /** Scaduta se lo e' la pendenza o la sua opzione di pagamento: solo dal giorno DOPO la scadenza
+     *  (soglia {@code DateUtils.CONTROLLO_SCADENZA} del legacy, mezzanotte del giorno indicato). */
     private boolean isScaduta(Pendenza entity) {
-        if (entity.getDataScadenza() == null) {
-            return false;
-        }
-        return entity.getDataScadenza().toLocalDate().isBefore(java.time.LocalDate.now(clock));
+        return Scadenze.risolviDataScadenzaEffettiva(entity)
+                .map(scadenza -> scadenza.isBefore(java.time.LocalDate.now(clock))).orElse(false);
     }
 
     /** Il soggetto pagatore v2 e' il debitore dell'opzione della pendenza. */

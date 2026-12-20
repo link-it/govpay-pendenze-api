@@ -337,7 +337,7 @@ public class PendenzaV2Controller implements PendenzeApi {
 
     /**
      * Traduce l'enum v2 {@code StatoPendenza} nelle condizioni di basso livello su
-     * {@code Pendenza.stato}/{@code statoPagamento}/{@code dataScadenzaAvviso} — replica ESATTA
+     * {@code Pendenza.stato}/{@code statoPagamento}/{@code dataScadenza} — replica ESATTA
      * delle condizioni SQL del legacy ({@code VersamentoFilter.toExpressionEngine}), asimmetrie e
      * bug compresi (decisione del committente, vedi memoria
      * {@code feedback_wrapper_v2_fedelta_legacy}):
@@ -358,7 +358,7 @@ public class PendenzaV2Controller implements PendenzeApi {
      * statoPagamento=INCASSATO} — simmetrico con la lettura singola.</li>
      * <li>{@code NON_ESEGUITA}/{@code SCADUTA}: {@code stato=NON_ESEGUITO} + rispettivamente non
      * scaduta/scaduta, stessa soglia di {@link PendenzaV2Mapper#isScaduta} (scaduta solo dal
-     * giorno DOPO {@code dataScadenzaAvviso}); {@code NON_ESEGUITA} esclude le pendenze non
+     * giorno DOPO la scadenza); {@code NON_ESEGUITA} esclude le pendenze non
      * pubblicate.</li>
      * <li>{@code NON_PUBBLICATA}: {@code stato=NON_ESEGUITO} con posizione a data di pubblicazione
      * futura.</li>
